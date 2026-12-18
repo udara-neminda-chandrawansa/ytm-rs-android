@@ -3,6 +3,16 @@
 Status: Phase 0 proposal. Nothing here is proven on a device yet. It will be revised
 after the Frust Android hello-world and the playback proof of concept.
 
+## Generated scaffold (as of 2026-12-18)
+
+`frust create app --platforms android` produced a single Cargo package at `app/`
+(crate `ytm_android`, Android application ID `dev.ytmrs.ytm_android`) with pinned
+`frust-ui 0.6.9` and `frust-material 0.6.9`, its own `Cargo.lock`, `.cargo/config.toml`
+(`target-dir = "build/rust"`, Android link flags) and `android/` Gradle project. It
+is currently a standalone package; how shared `crates/` will join the build (root
+workspace vs. `app/crates`) is an open Phase 1 decision — do not assume a root
+`Cargo.toml` exists yet.
+
 ## Goals
 
 - One Rust process for UI + application logic, rendered by Frust on Android.

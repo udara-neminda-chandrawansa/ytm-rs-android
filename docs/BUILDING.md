@@ -21,7 +21,7 @@ was checked and when.
 | rustup | 1.29.3 | |
 | rustc / cargo | 1.100.1 (2026-11-25) | `rust-toolchain.toml` pins 1.100.0, matching Frust 0.6.9; rustup will fetch it on first build |
 | Rust Android targets | `aarch64-linux-android`, `armv7-linux-androideabi`, `x86_64-linux-android` | added with `rustup target add` |
-| Frust CLI | 0.6.9 (crates.io) | installed with `cargo install frust-cli --version 0.6.9 --locked` |
+| Frust CLI | 0.6.9 (crates.io) | installed with `cargo install frust-cli --version 0.6.9 --locked` (4m06s); binary at `~/.cargo/bin/frust` |
 
 ## Missing (blocks Android build)
 
@@ -94,6 +94,9 @@ cargo test --locked
 | `cargo --version` | pass (1.100.1) |
 | `rustup target add …` | pass |
 | `cargo install frust-cli --version 0.6.9` | in progress at time of writing |
-| `frust doctor` | not run (CLI not yet installed) |
+| `frust create app --org dev.ytmrs --project-name ytm_android --description "Native YouTube Music client for Android" --platforms android` | pass — 41 files; `app/android/local.properties` wired to `frust-shell-android-0.6.9` embedding |
+| `frust doctor` (in `app/`) | Rust toolchain ✓, mobile Rust targets ✓, Android embedding ✓, `frust.toml [web]` ✓; `cargo-ndk` ✗, Android toolchain ✗; optional web/cargo-packager `[!]` |
+| `frust devices` | no devices found |
 | Android build | not possible (no JDK/SDK/NDK) |
+| Desktop `cargo check` | not attempted — `pkg-config --exists fontconfig` fails on this host |
 | `cargo test` on upstream ytm-rs | not run (needs ALSA/GTK-3/WebKitGTK/xdo/AppIndicator) |

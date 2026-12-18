@@ -36,9 +36,18 @@ upstream/       Read-only reference clones (gitignored)
 
 ## Getting started
 
-See [`docs/BUILDING.md`](docs/BUILDING.md) for the exact toolchain and the current
-environment gaps. See [`AGENTS.md`](AGENTS.md) for the working rules this repository
-follows.
+The Frust starter project has been scaffolded at `app/`:
+
+```bash
+cd app
+frust doctor     # checks the toolchain; currently missing SDK/JDK/cargo-ndk
+frust run -d <device-id>   # build, install and launch on Android
+cargo run        # desktop preview (needs a Vulkan/Metal adapter)
+```
+
+See [`docs/BUILDING.md`](docs/BUILDING.md) for the exact toolchain, pinned
+versions, and the current environment gaps. See [`STATUS.md`](STATUS.md) for the
+live phase state and [`AGENTS.md`](AGENTS.md) for the working rules.
 
 ## License
 
