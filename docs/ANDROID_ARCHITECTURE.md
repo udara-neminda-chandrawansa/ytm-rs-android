@@ -112,6 +112,21 @@ pub struct PlaybackState {
 - Stream URLs are resolved just-in-time, never logged, and re-resolved on expiry.
 - The service persists queue/position; the UI restores from the service snapshot.
 
+## Plugin candidates (source-verified in Frust 0.6.9, not device-tested)
+
+| Need | Candidate | Evidence |
+|---|---|---|
+| Material 3 Expressive UI | `frust-material` | Plugin crate exists; HCT seed colors, shape morphing, icons, Roboto fonts; Apache-2.0 + OFL-1.1 |
+| Artwork loading/cache | `frust-network-image` | URL images with memory + disk cache; optional WebP; `frust-paths` for cache dir |
+| Keystore storage | `frust-secure-storage` | Manifest describes Keychain/Keystore/keyring backends, optional biometric gate |
+| OAuth protocol | `frust-oauth-native` | "Protocol half of a native-app OAuth sign-in"; still needs an Android redirect flow |
+| Preferences | `frust-shared-preferences` | Platform key-value plugin |
+| Connectivity state | `frust-connectivity` | Network availability and change events |
+| Native chrome | `frust-native-widgets` | Real platform tab/navigation bars; the upstream demo shows Android |
+
+Each must pass the Frust maturity gate (build, lifecycle, IME, back, accessibility,
+release build) before adoption. Do not add all of them at once.
+
 ## Authentication
 
 - Do not port `wry` + `keyring`.
