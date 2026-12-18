@@ -1,0 +1,11 @@
+# Pinned to the toolchain Frust 0.6.9 itself builds and lints with
+# (upstream upstream/frust/rust-toolchain.toml). Android targets are listed so a
+# fresh machine gets them with `rustup show`.
+[toolchain]
+channel = "1.100.0"
+components = ["rustfmt", "clippy"]
+targets = [
+  "aarch64-linux-android",
+  "armv7-linux-androideabi",
+  "x86_64-linux-android",
+]

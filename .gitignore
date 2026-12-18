@@ -1,0 +1,28 @@
+# Rust
+/target/
+**/target/
+Cargo.lock.bak
+
+# Frust build output (see upstream docs/development/build-and-environment.md)
+/build/
+**/build/android/
+**/build/ios/
+**/build/web/
+
+# Android/Gradle local state
+.gradle/
+**/local.properties
+*.apk
+*.aab
+*.jks
+*.keystore
+.idea/
+*.iml
+
+# Reference clones (not part of this repository)
+/upstream/
+
+# OS / editor noise
+.DS_Store
+*.swp
+.vscode/

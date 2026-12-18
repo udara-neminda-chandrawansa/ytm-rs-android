@@ -1,0 +1,157 @@
+# Android architecture (proposal)
+
+Status: Phase 0 proposal. Nothing here is proven on a device yet. It will be revised
+after the Frust Android hello-world and the playback proof of concept.
+
+## Goals
+
+- One Rust process for UI + application logic, rendered by Frust on Android.
+- Portable core that does not depend on `egui`, `rodio`, `wry`, `tao`, or desktop
+  filesystem assumptions.
+- Android owns playback lifecycle: foreground service, MediaSession, notification,
+  audio focus, lock-screen controls.
+- Typed state and errors at every boundary; no "empty list means failure".
+
+## Process and crate shape
+
+```
+┌──────────────────────────────────────────────┐
+│ Android app process                          │
+│                                              │
+│  app/ (Frust)                                │
+│    screens, navigation, theme, state         │
+│            │  typed calls / events           │
+│            ▼                                 │
+│  crates/ytm-core                             │
+│    api (InnerTube transport)                 │
+│    catalog (search/browse parsing)           │
+│    models                                    │
+│    queue                                     │
+│    lyrics                                    │
+│    prefs/cache traits                        │
+│            │  PlaybackCommand                │
+│            ▼                                 │
+│  android-audio adapter (Rust)                │
+│            │  JNI                             │
+│            ▼                                 │
+│  Kotlin MediaSessionService + ExoPlayer      │
+└──────────────────────────────────────────────┘
+```
+
+Rules:
+
+- `ytm-core` has no UI, platform, or device dependencies.
+- `app` never blocks rendering on network, disk, decoding, or playback.
+- The Android media service is the single source of truth for playback state.
+- Only the adapter translates between the Rust playback contract and Android.
+
+Crates are created when the audit justifies them. The first one is `ytm-core`;
+`ytm-api`/`ytm-models`/`ytm-lyrics` split out only if `ytm-core` becomes unwieldy.
+
+## Core interface (conceptual)
+
+```rust
+// Initialization
+pub fn init(config: CoreConfig) -> CoreHandle;
+
+// Catalog
+pub async fn search(&self, query: &str, filter: SearchFilter) -> Result<SearchPage, CoreError>;
+pub async fn home(&self) -> Result<HomePage, CoreError>;
+pub async fn album(&self, id: &str) -> Result<AlbumPage, CoreError>;
+pub async fn artist(&self, id: &str) -> Result<ArtistPage, CoreError>;
+pub async fn playlist(&self, id: &str) -> Result<PlaylistPage, CoreError>;
+
+// Lyrics
+pub async fn lyrics(&self, track: &TrackId) -> Result<LyricsSet, LyricsError>;
+
+// Playback commands (adapter owns execution)
+pub fn play(&self, item: QueueItem) -> Result<(), PlaybackError>;
+pub fn pause(&self);
+pub fn seek(&self, position: Duration);
+pub fn next(&self);
+pub fn previous(&self);
+
+// Events
+pub fn subscribe(&self) -> Receiver<CoreEvent>;
+```
+
+`CoreEvent` carries playback state, queue snapshots, lyric-line changes, auth-state
+changes, and typed errors. Events are throttled for progress updates; state changes
+are not polled per frame.
+
+## Async and state model
+
+- Network work runs on a tokio runtime owned by the core, never on the render thread.
+- Requests carry a generation/epoch; stale responses are dropped.
+- Search input is debounced; in-flight requests are cancelled when superseded.
+- Frust reactive state holds UI-facing snapshots; core events are the only writers.
+- Bounded channels between UI and core; no unbounded queues of progress events.
+- Explicit states per screen: `Idle | Loading | Empty | Error(typed) | Ready`.
+
+## Playback contract
+
+Platform-neutral types:
+
+```rust
+pub struct PlaybackState {
+    pub item: Option<QueueItem>,
+    pub status: PlaybackStatus,      // Idle/Buffering/Playing/Paused/Ended/Error
+    pub position: Duration,
+    pub duration: Option<Duration>,
+    pub buffered: Option<Duration>,
+    pub repeat: RepeatMode,
+    pub shuffle: bool,
+    pub error: Option<PlaybackError>,
+}
+```
+
+- Android adapter translates commands to Media3 `Player` calls on the service.
+- MediaSession metadata: title, artist, album, artwork URI, duration.
+- Audio focus, noisy-device (`ACTION_AUDIO_BECOMING_NOISY`), headset/Bluetooth
+  buttons, and task removal are handled by the service, not the UI.
+- Stream URLs are resolved just-in-time, never logged, and re-resolved on expiry.
+- The service persists queue/position; the UI restores from the service snapshot.
+
+## Authentication
+
+- Do not port `wry` + `keyring`.
+- Investigate a supported native flow (Custom Tabs / App Links redirect) and what
+  Google currently permits for this client type.
+- Tokens/cookies live in Keystore-backed storage via `frust-secure-storage` if its
+  Android path passes the maturity gate; otherwise a small Kotlin bridge.
+- Sign-out deletes credentials and cached account-scoped data.
+- If no compliant flow exists, ship anonymous browsing/search and document the
+  limitation instead of bypassing controls.
+
+## Storage
+
+- App-private storage for cache, lyrics cache, and preferences.
+- Injected directory/provider traits in core; no hard-coded desktop paths.
+- Artwork cache bounded with eviction (Frust network-image plugin, if verified).
+- Downloads are post-MVP and require a scoped-storage design and policy review.
+
+## Error model
+
+- `CoreError` variants: `Network`, `Timeout`, `RateLimited`, `Unauthorized`,
+  `NotFound`, `Parse`, `Unavailable`, `Cancelled`, `Internal`.
+- UI maps variants to retry affordances; parse errors are not shown as "no results".
+- No credentials, cookies, tokens, or full stream URLs in error strings or logs.
+
+## Phase 0 gate (what must be true before feature work)
+
+1. `docs/UPSTREAM_AUDIT.md` complete (done, this phase).
+2. This architecture reviewed against the real generated Frust project.
+3. Frust Android starter builds, installs, and launches on an emulator/device.
+4. A Rust function's result is rendered in the Frust UI on the device.
+5. Toolchain versions recorded in `docs/BUILDING.md`.
+
+If Frust's Android path cannot satisfy 3–4, stop and write an evidence-based
+decision report before changing frameworks.
+
+## Open risks
+
+- Frust alpha: API churn, no partial repaint, single-window back handling.
+- Media3 support for the stream formats ytm-rs resolves; needs a format matrix.
+- Authentication policy for a third-party YouTube Music client.
+- GPL-3.0-only distribution obligations.
+- Emulator/device availability in this environment (currently none).
