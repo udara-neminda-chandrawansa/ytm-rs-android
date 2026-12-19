@@ -115,3 +115,42 @@ with), `frust-ui = "=0.6.9"` and exact plugin versions, committed `Cargo.lock`.
 Evidence: Upstream `rust-toolchain.toml`; README warning about 0.x breakage.
 Trade-offs: Manual upgrades and a full Android smoke test per bump.
 Revisit when: A security or platform fix requires an upgrade.
+
+
+## D-008 — Cargo workspace with a portable core crate
+
+Decision: Use a root Cargo workspace with members `app` and `crates/ytm-core`,
+one shared `Cargo.lock`, and workspace-level build profiles.
+Date: 2026-12-20
+Context: The Android app needs shared Rust logic that must also be testable on
+the host without the Frust/Android dependency graph.
+Options considered: keep `app/` standalone and path-depend into `crates/`; make
+a root workspace; fold all modules into `app/`.
+Chosen option: Root workspace; portable logic lives in `crates/ytm-core` with
+explicit dependencies only; Android/Frust glue stays in `app/`.
+Evidence: Workspace conversion keeps `frust build apk` working from `app/` while
+allowing `cargo test -p ytm-core` on the host.
+Trade-offs: `app/.cargo/config.toml` is read only when Cargo runs from `app/`;
+Android-target clippy/test need `cargo ndk` or NDK `CC_*` variables.
+Revisit when: the workspace grows to multiple app binaries or independent
+release cadences.
+
+## D-009 — TLS stack for the core transport
+
+Decision: Use `reqwest` with `rustls` and the `ring` provider plus bundled
+`webpki-roots` in `crates/ytm-core`.
+Date: 2026-12-20
+Context: Android builds should share Frust's network-image TLS choices and avoid
+a native OpenSSL/CMake/aws-lc-rs dependency.
+Options considered: default reqwest (native-tls/aws-lc-rs); rustls with ring and
+webpki roots (matching `frust-network-image`).
+Chosen option: `reqwest` default features off, `rustls-no-provider`, `http2`,
+`json`; configure a `rustls::ClientConfig` with ring + webpki roots and inject
+it via `use_preconfigured_tls`.
+Evidence: `frust-network-image`'s `ReqwestFetcher` builds the same stack; host
+and Android-target checks pass with it.
+Trade-offs: Ring's provider is marked deprecated in newer rustls releases due
+to post-quantum key exchange; pinned dependency versions and a documented
+`#[allow(deprecated)]` keep the choice explicit until upgraded.
+Revisit when: Frust's network plugin moves TLS providers or depends on platform
+verification.

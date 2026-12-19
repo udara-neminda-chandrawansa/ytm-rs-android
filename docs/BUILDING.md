@@ -51,6 +51,43 @@ Sets `JAVA_HOME` (`~/toolchains/jdk-21`), `ANDROID_HOME`/`ANDROID_SDK_ROOT`
 `cargo` bin dirs to `PATH`. This was not added to `~/.bashrc`; source it per shell
 or add it there yourself.
 
+## Workspace and portable core (2026-12-20)
+
+- Root `Cargo.toml` is a Cargo workspace with members `app` and
+  `crates/ytm-core`; release/dev profiles live in the root manifest and
+  `Cargo.lock` is shared and committed.
+- `crates/ytm-core` holds extracted portable ytm-rs logic (models, locale,
+  anonymous InnerTube transport, fixture-backed search, store traits). It has
+  no desktop/UI dependencies.
+- Host tests pass:
+
+```bash
+cd /home/unc/frust
+cargo fmt --all -- --check
+cargo test --locked -p ytm-core
+```
+
+`ytm-core`: 28 unit tests + 8 integration tests passed, 0 failed.
+
+- Android workspace checks need the NDK-aware cargo invocation because `ring`
+  compiles C code:
+
+```bash
+cd /home/unc/frust
+source scripts/android-env.sh
+cargo ndk -t arm64-v8a --platform 29 clippy --locked --workspace --all-targets -- -D warnings
+```
+
+Plain `cargo clippy --target aarch64-linux-android` fails on `ring`'s
+`aarch64-linux-android-clang` lookup unless NDK `CC_*`/`AR_*` are exported or
+`cargo ndk` is used.
+
+- Rebuilding the debug APK from `app/` after workspace conversion succeeds with
+  the shared root lockfile (same package/minSdk/targetSdk; APK size 40,947,105
+  bytes). `frust build` must run with `app/` as the working directory so
+  `app/.cargo/config.toml` (`target-dir = "build/rust"`, Android link flags) is
+  picked up.
+
 ## Verified builds
 
 ### 1. Unmodified starter — debug APK (2026-12-20)

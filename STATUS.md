@@ -1,6 +1,6 @@
 # Status
 
-**Phase:** 1 — Material 3 app shell implemented and debug APK builds (no device test possible)
+**Phase:** 1 — workspace + `ytm-core` anonymous search extracted and host-tested; app shell builds (no device test possible)
 **Updated:** 2026-12-20
 
 ## Completed
@@ -44,6 +44,22 @@
   debug APK builds successfully: `app/build/android/app/outputs/apk/debug/app-debug.apk`
   (40,947,113 bytes; package/minSdk/targetSdk unchanged; see `docs/BUILDING.md`).
 
+### Phase 1: workspace and portable core (2026-12-20)
+- Root Cargo workspace (`Cargo.toml`, shared `Cargo.lock`, members `app` and
+  `crates/ytm-core`); profiles moved from `app/Cargo.toml`; Frust pins tightened
+  to `=0.6.9` (D-007, D-008).
+- `crates/ytm-core`: `CoreError`, locale, models (UI-free `UvRect`), injectable
+  `HttpTransport`/`ReqwestTransport` over rustls ring + webpki roots (D-009),
+  `StateStore` (`MemoryStore`, `FileStore`), anonymous `Api` (web metadata cache,
+  retries/backoff, status classification, safe error messages), and anonymous
+  search (`search_songs_page`, `search_more`, `search_lead`, fixtures).
+- Fixture tests: 28 unit + 8 integration tests pass on host; no test touches a
+  live YouTube endpoint.
+- Verified: `cargo fmt --all -- --check`; `cargo test --locked -p ytm-core`;
+  `cargo clippy --locked --all-targets -- -D warnings`;
+  `cargo ndk -t arm64-v8a --platform 29 clippy --locked --workspace --all-targets -- -D warnings`;
+  debug APK rebuild from `app/` with the workspace lockfile (40,947,105 bytes).
+
 ## Not done / limitations
 
 - **No device or emulator**: nothing has been installed, launched, tapped, or
@@ -51,8 +67,9 @@
 - Frust maturity gate and Rust-to-UI runtime proof (Phase 0 exit criterion 4)
   remain pending on a device.
 - No M3E Canvas design yet (Phase 2); shell uses baseline Material 3 colours only.
-- No `crates/ytm-core` extraction yet; no network call, catalog data, sign-in,
-  playback, Media3/MediaSession, or cache.
+- `crates/ytm-core` extracted (models, locale, typed errors, anonymous InnerTube
+  transport, fixture-backed search, cache store); not yet wired into the UI.
+  No catalog data, sign-in, playback, Media3/MediaSession yet.
 - `cargo test` not runnable on this host yet (`fontconfig` dev files missing).
 - Upstream ytm-rs tests not run (missing desktop system libraries).
 - `android.permission.INTERNET` appears only via the merged Frust embedding
@@ -61,7 +78,7 @@
   unexplained ~17 MB padding gap in the zip before the manifest — inspect before
   release sizing claims.
 
-## Commands run (2026-12-20)
+## Commands run (2026-12-20, earlier shell milestone)
 
 | Command | Result |
 |---|---|

@@ -1,0 +1,28 @@
+//! Portable application core for ytm-rs-android.
+//!
+//! This crate contains logic extracted from `ytm-rs` (GPL-3.0-only) behind a
+//! UI-free, platform-free boundary: typed models, typed errors, an InnerTube
+//! transport over an injectable HTTP seam, and the anonymous search slice.
+//!
+//! It has no `egui`, `rodio`, `wry`, `tao`, `keyring`, or desktop-integration
+//! dependencies. Authentication, signed-in library actions, podcast toggles,
+//! and desktop-only extraction paths are intentionally outside this slice.
+
+mod error;
+mod locale;
+mod model;
+mod search;
+mod store;
+mod transport;
+
+pub use error::CoreError;
+pub use locale::{COUNTRIES, ENGLISH, LANGUAGES, Locale, country, language};
+pub use model::{
+    Card, Chip, Link, Shelf, ShelfKind, Target, Thumb, Track, UvRect, pick, pick_thumb,
+    quick_picks, sized, sized_for, square_crop_px, ytimg_max,
+};
+pub use search::{
+    Filter, SearchLead, SearchPage, Spelling, search_lead, search_more, search_songs_page,
+};
+pub use store::{FileStore, MemoryStore, StateStore};
+pub use transport::{Api, BoxFuture, HttpResponse, HttpTransport, ReqwestTransport};
