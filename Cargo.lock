@@ -5621,7 +5621,9 @@ dependencies = [
  "frust-material",
  "frust-ui",
  "log",
+ "serde_json",
  "wasm-bindgen",
+ "ytm-core",
 ]
 
 [[package]]

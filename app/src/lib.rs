@@ -1,11 +1,13 @@
 //! `ytm-rs-android`: a native Android music client built with Frust.
 //!
-//! This milestone is the app shell: four Material 3 destinations behind a
-//! bottom navigation bar, explicit empty/not-connected states, and a working
-//! light/dark theme toggle. No backend requests or playback exist yet.
+//! This milestone wires anonymous catalog search into the Material 3 shell:
+//! four destinations behind a bottom navigation bar, a working light/dark
+//! theme toggle, and an off-thread search flow with explicit loading, empty,
+//! error and ready states. Playback and account features are not implemented yet.
 
 mod app;
 mod screens;
+mod search;
 mod theme;
 
 use frust::{AnyView, Component, Theme, View, any, icon, safe_area, scaffold, use_context};
@@ -20,7 +22,10 @@ impl Component for YtmAndroidApp {
     type State = AppState;
 
     fn init(&self) -> AppState {
-        AppState::default()
+        AppState {
+            search: Some(search::SearchSession::start()),
+            ..AppState::default()
+        }
     }
 
     fn build(&self, state: &mut AppState) -> impl View<AppState> {

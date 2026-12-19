@@ -1,8 +1,8 @@
 //! Screens of the app shell. Each screen is a plain view over [`AppState`].
 //!
-//! The first slice is deliberately data-free: Home and Library show explicit
-//! empty/prompt states, and Search accepts input but does not yet call a
-//! backend. Wiring real catalog data is the next milestone.
+//! Search calls the anonymous catalog through [`crate::search::SearchSession`];
+//! Home and Library remain explicit empty/prompt states until their catalog
+//! slices exist.
 
 mod home;
 mod library;

@@ -42,10 +42,12 @@ impl Tab {
 pub struct AppState {
     /// The selected bottom-navigation destination.
     pub tab: Tab,
-    /// Controlled search-bar text (kept across tab switches; not sent anywhere yet).
+    /// Controlled search-field text (kept across tab switches).
     pub search_query: String,
     /// Whether the dark Material 3 color scheme is applied.
     pub dark_mode: bool,
+    /// Anonymous catalog session started by the root component's `init`.
+    pub(crate) search: Option<crate::search::SearchSession>,
 }
 
 impl Default for AppState {
@@ -54,6 +56,7 @@ impl Default for AppState {
             tab: Tab::Home,
             search_query: String::new(),
             dark_mode: false,
+            search: None,
         }
     }
 }

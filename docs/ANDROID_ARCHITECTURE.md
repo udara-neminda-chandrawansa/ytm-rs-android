@@ -15,7 +15,12 @@ The repository is now a Cargo workspace (D-008):
 - root `Cargo.toml`: members `app` and `crates/ytm-core`, resolver 3, shared
   release/dev profiles moved from `app/Cargo.toml`;
 - root `Cargo.lock`: one committed lockfile for the workspace (D-007);
-- `app/`: Frust UI and Android shell only;
+- `app/`: Frust UI and Android shell only; `app/src/search.rs` owns the
+  `SearchSession` (`UseTask<SearchPage>`) that debounces and cancels anonymous
+  search requests off the UI thread, paginates continuations, and lazily opens
+  the core over an app-private `FileStore`
+  (`frust::paths::data_dir()/ytm-android/web-state.json`, falling back to
+  `MemoryStore`); `app/src/screens/search.rs` renders explicit states and rows;
 - `crates/ytm-core`: UI-free portable core extracted from upstream `ytm-rs`
   (models, locale, typed `CoreError`, injectable transport/store, anonymous
   search). It has no `egui`, `rodio`, `wry`, `tao`, `keyring`, or desktop
@@ -104,10 +109,13 @@ are not polled per frame.
 
 - Network work runs on a tokio runtime owned by the core, never on the render thread.
 - Requests carry a generation/epoch; stale responses are dropped.
-- Search input is debounced; in-flight requests are cancelled when superseded.
+- Search input is debounced (300 ms) and superseded requests are aborted via
+  `UseTask::restart`; stale completions are dropped by its generation guard.
 - Frust reactive state holds UI-facing snapshots; core events are the only writers.
 - Bounded channels between UI and core; no unbounded queues of progress events.
 - Explicit states per screen: `Idle | Loading | Empty | Error(typed) | Ready`.
+  (Search currently maps these onto `AsyncValue<SearchPage>` plus query/card
+  branches, with no separate home/feed client yet.)
 
 ## Playback contract
 

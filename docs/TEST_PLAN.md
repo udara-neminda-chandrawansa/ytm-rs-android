@@ -8,9 +8,13 @@ Status: draft. No test below has been executed on Android yet; results are recor
 - Unit tests for extracted models, parsers, queue logic, and transformations.
 - Fixture-based network tests: no ordinary unit test calls live YouTube endpoints.
 - Error-path tests: malformed JSON, missing fields, expired URLs, cancellation.
-- Gates: `cargo fmt --check`, `cargo clippy --locked --all-targets -- -D warnings`,
-  `cargo test --locked`.
-- Android target check with the pinned toolchain and ABI(s).
+- Gates: `cargo fmt --all -- --check`, `cargo clippy --locked --workspace --all-targets -- -D warnings`,
+  `cargo test --locked --workspace`.
+- Android target check with the pinned toolchain and ABI(s):
+  `cargo ndk -t arm64-v8a --platform 29 clippy --locked --workspace --all-targets -- -D warnings`.
+- Host headless UI tests use `frust::testing::Tester` with fixture transports
+  for input, debounce/cancellation, loading/error/ready states and paging; they
+  are host evidence only and do not replace the device gate below.
 
 ## Frust maturity gate (before feature work)
 

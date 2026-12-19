@@ -59,15 +59,18 @@ or add it there yourself.
 - `crates/ytm-core` holds extracted portable ytm-rs logic (models, locale,
   anonymous InnerTube transport, fixture-backed search, store traits). It has
   no desktop/UI dependencies.
-- Host tests pass:
+- Host tests pass from the workspace root:
 
 ```bash
 cd /home/unc/frust
 cargo fmt --all -- --check
-cargo test --locked -p ytm-core
+cargo test --locked --workspace
 ```
 
-`ytm-core`: 28 unit tests + 8 integration tests passed, 0 failed.
+Totals: `ytm-core` 28 unit + 8 integration tests; `ytm_android` 11 unit tests
+(including 3 headless `frust::testing::Tester` search tests using fixture
+transports, enabled by the dev-only `frust/test-support` feature); 0 failed.
+No test touches a live YouTube endpoint.
 
 - Android workspace checks need the NDK-aware cargo invocation because `ring`
   compiles C code:
@@ -83,8 +86,8 @@ Plain `cargo clippy --target aarch64-linux-android` fails on `ring`'s
 `cargo ndk` is used.
 
 - Rebuilding the debug APK from `app/` after workspace conversion succeeds with
-  the shared root lockfile (same package/minSdk/targetSdk; APK size 40,947,105
-  bytes). `frust build` must run with `app/` as the working directory so
+  the shared root lockfile (same package/minSdk/targetSdk; see verified builds
+  below). `frust build` must run with `app/` as the working directory so
   `app/.cargo/config.toml` (`target-dir = "build/rust"`, Android link flags) is
   picked up.
 
@@ -138,7 +141,46 @@ frust build apk --debug --target-platform android-arm64
   22 MB to 41 MB with only ~0.3 MB more native code; not yet investigated.
 - Not installed or launched: no device/emulator attached. No runtime claim.
 
-### 3. Earlier checks
+### 3. Anonymous search wired — debug APK (2026-12-20)
+
+Code: `SearchSession` (`UseTask<SearchPage>`) with 300 ms debounce, request
+cancellation, continuation paging, retry and lazy app-private `FileStore` over
+`ytm-core`'s reqwest/rustls-ring transport; controlled Material 3 search field
+with prompt/loading/empty/error/ready states and result rows; explicit
+`INTERNET` permission; headless fixture `Tester` tests.
+
+```bash
+cd /home/unc/frust
+cargo fmt --all -- --check
+cargo test --locked --workspace
+cargo clippy --locked --workspace --all-targets -- -D warnings
+
+source scripts/android-env.sh
+cargo ndk -t arm64-v8a --platform 29 clippy --locked --workspace --all-targets -- -D warnings
+
+cd app
+source ../scripts/android-env.sh
+frust build apk --debug --target-platform android-arm64
+```
+
+- Results: fmt **pass**; `cargo test --locked --workspace` **pass** (28+8
+  ytm-core, 11 ytm_android, 0 failed); host clippy **pass**, 0 warnings; NDK
+  clippy **pass**, 0 warnings.
+- Gradle: **BUILD SUCCESSFUL in 11s** (incremental; 67 tasks, 5 executed).
+- Artifact: `app/build/android/app/outputs/apk/debug/app-debug.apk` —
+  45,150,649 bytes (43.1 MiB), SHA-256
+  `e01b8c276a47c0b5a3562e7311970da17c8771b0bdaaea8297f3dc72fa776b92`.
+- `lib/arm64-v8a/libytm_android.so` (21,918,992 bytes), `classes.dex`
+  (5,435,364 bytes), `AndroidManifest.xml` (5,276 bytes); 127 entries.
+- `aapt2 dump badging`: package `dev.ytmrs.ytm_android`, versionCode 1,
+  versionName 1.0.0, minSdk 29, targetSdk 36, compileSdk 36; `dump permissions`
+  shows `android.permission.INTERNET` explicitly.
+- The earlier ~17.4 MB gap before `AndroidManifest.xml` is unchanged; APK growth
+  from 40.9 MB is the added reqwest/rustls/network code.
+- Not installed or launched: no device/emulator attached. No runtime or live
+  network claim.
+
+### 4. Earlier checks
 
 | Check | Result |
 |---|---|
@@ -175,13 +217,16 @@ Pinned ytm-rs commit: `c6be612f8d112609d61835272cd5d6f148f87767` (see
 ## Commands
 
 ```bash
-# Checks (inside app/)
-source ../scripts/android-env.sh
-cargo fmt --check
-cargo clippy --locked --all-targets -- -D warnings
-cargo test --locked
+# Checks (from the repo root)
+source /home/unc/frust/scripts/android-env.sh
+cargo fmt --all -- --check
+cargo test --locked --workspace
+cargo clippy --locked --workspace --all-targets -- -D warnings
+cargo ndk -t arm64-v8a --platform 29 clippy --locked --workspace --all-targets -- -D warnings
 
-# Build a debug APK without a device
+# Build a debug APK without a device (from app/ so .cargo/config.toml applies)
+cd /home/unc/frust/app
+source ../scripts/android-env.sh
 frust build apk --debug --target-platform android-arm64
 
 # Run once a physical device is attached

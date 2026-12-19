@@ -1,4 +1,4 @@
-//! Home destination: welcome, search entry and an explicit not-yet-connected state.
+//! Home destination: welcome, search entry and an explicit not-loaded-yet feed state.
 
 use frust::{EdgeInsets, Padding, View, button, column, scroll_view, text};
 use frust_material::{filled_card, outlined_card};
@@ -25,7 +25,7 @@ pub fn home_screen() -> impl View<AppState> {
                             .gap(8.0)
                             .child(text("Find something to play").size(20.0))
                             .child(
-                                text("Search will look up songs, albums, artists and playlists once the catalog client is connected.")
+                                text("Search the anonymous YouTube Music catalog for songs.")
                                     .size(14.0),
                             )
                             .child(button::<AppState, _>("Open search", |state: &mut AppState| {
