@@ -1,11 +1,11 @@
 # Status
 
-**Phase:** 0 → 1 — Android toolchain installed; unmodified starter debug APK builds (no device test possible)
+**Phase:** 1 — Material 3 app shell implemented and debug APK builds (no device test possible)
 **Updated:** 2026-12-20
 
 ## Completed
 
-### Reconnaissance & project skeleton (2026-12-18)
+### Phase 0: reconnaissance, toolchain, and first build (2026-12-18 → 2026-12-20)
 - Git repository on `main`; read-only upstream clones in gitignored `upstream/`
   (`ytm-rs` @ `c6be612`, GPL-3.0-only, 140k LOC; `frust` @ `f5cb205`, 0.6.9).
 - `docs/UPSTREAM_AUDIT.md`, `docs/ANDROID_ARCHITECTURE.md`, `docs/DECISIONS.md`
@@ -13,57 +13,72 @@
   `NOTICE.md`, `LICENSE`, `rust-toolchain.toml`, `design/README.md`.
 - Frust project scaffolded at `app/` (crate `ytm_android`, org `dev.ytmrs`, app id
   `dev.ytmrs.ytm_android`, `frust-ui 0.6.9`, `frust-material 0.6.9`).
-
-### Toolchain (2026-12-20, user-local, no emulator)
-- Temurin JDK 21.0.13.1+2 (`~/toolchains/jdk-21`).
-- Android SDK at `~/toolchains/android-sdk`: cmdline-tools
-  (`17093898_latest`), platform-tools 37.0.3, `platforms;android-36`,
-  `build-tools;36.0.0`, `ndk;28.2.13676358`.
-- `cargo-ndk 4.1.2`. No emulator or system image installed (user decision).
-- `scripts/android-env.sh` sets `JAVA_HOME`, `ANDROID_HOME`, `ANDROID_SDK_ROOT`,
-  `ANDROID_NDK_HOME`, `PATH` for each shell.
+- Toolchain (user-local, no emulator or system image): Temurin JDK 21.0.13.1+2,
+  Android cmdline-tools `17093898_latest`, platform-tools 37.0.3,
+  `platforms;android-36`, `build-tools;36.0.0`, NDK `28.2.13676358`,
+  `cargo-ndk 4.1.2`; `scripts/android-env.sh` sets the environment.
 - `frust doctor` in `app/`: all Android checks pass; only optional web tooling
   warnings remain.
+- Unmodified starter debug APK: BUILD SUCCESSFUL (22.1 MB; see `docs/BUILDING.md`).
 
-### First build (2026-12-20)
-- `frust build apk --debug --target-platform android-arm64` on the **unmodified
-  starter**: BUILD SUCCESSFUL (Gradle 9.5.1 / AGP 9.3.0, 14m27s first build).
-- Artifact: `app/build/android/app/outputs/apk/debug/app-debug.apk` — 22.1 MB,
-  arm64-v8a `libytm_android.so`; `aapt2 dump badging` shows `dev.ytmrs.ytm_android`
-  1.0.0 (code 1), minSdk 29, targetSdk/compileSdk 36. Merged manifest includes
-  `android.permission.INTERNET` (from the Frust embedding library).
+### Phase 1: app shell (2026-12-20)
+- `app/src/lib.rs`: root component with a Material 3 `scaffold`, top app bar and
+  bottom `navigation_bar` over four destinations (`app/src/app.rs`: `Tab` + `AppState`).
+- Screens in `app/src/screens/`:
+  - **Home** — welcome text, "Open search" action that selects the Search tab,
+    explicit "no home data loaded" card.
+  - **Search** — controlled `search_bar` with hint; empty-query prompt vs.
+    query-echo card that states no catalog backend is connected and no network
+    request is made. Query is retained in `AppState`.
+  - **Library** — explicit empty library and "signed out, no credentials stored"
+    states.
+  - **Settings** — `Dark theme` switch that calls `crate::theme::apply` and About
+    cards (app name, license/attribution).
+- `app/src/theme.rs`: light/dark baseline scheme applied with `set_app_theme`
+  (first Material 3 theme seam; seed colours wait for the approved design).
+- Pure state tests added in `app/src/app.rs` (tab index round-trip, out-of-range
+  fallback, default state); compiled for Android via clippy, **not executed**
+  (no host build: `fontconfig` pkg-config is absent).
+- Verification: `cargo fmt --check` pass; `cargo clippy --locked --target
+  aarch64-linux-android --all-targets -- -D warnings` pass (0 warnings);
+  debug APK builds successfully: `app/build/android/app/outputs/apk/debug/app-debug.apk`
+  (40,947,113 bytes; package/minSdk/targetSdk unchanged; see `docs/BUILDING.md`).
 
 ## Not done / limitations
 
-- **No device or emulator**: nothing has been installed, launched, or visually
-  verified. Build success is compile-time evidence only.
-- No M3E Canvas design yet (Phase 2).
-- No `crates/ytm-core` extraction or workspace restructuring yet.
-- No playback proof of concept; no Media3/MediaSession code.
-- Desktop preview (`cargo run`) not attempted: no `fontconfig` via pkg-config and no
-  GPU adapter check.
+- **No device or emulator**: nothing has been installed, launched, tapped, or
+  visually verified. Build success and clippy are compile-time evidence only.
+- Frust maturity gate and Rust-to-UI runtime proof (Phase 0 exit criterion 4)
+  remain pending on a device.
+- No M3E Canvas design yet (Phase 2); shell uses baseline Material 3 colours only.
+- No `crates/ytm-core` extraction yet; no network call, catalog data, sign-in,
+  playback, Media3/MediaSession, or cache.
+- `cargo test` not runnable on this host yet (`fontconfig` dev files missing).
 - Upstream ytm-rs tests not run (missing desktop system libraries).
-- Sign-in/auth not started. The source manifest doesn't declare `INTERNET`
-  explicitly; the merged APK has it, but we should declare it explicitly when
-  networking work starts.
+- `android.permission.INTERNET` appears only via the merged Frust embedding
+  manifest; declare it explicitly in the app manifest when networking starts.
+- Debug APK size grew from 22 MB to 41 MB after shell code (native lib 17.7 MB);
+  unexplained ~17 MB padding gap in the zip before the manifest — inspect before
+  release sizing claims.
 
 ## Commands run (2026-12-20)
 
 | Command | Result |
 |---|---|
-| `cargo install cargo-ndk --locked` | pass — 4.1.2 |
-| `sdkmanager --install "platform-tools" "platforms;android-36" "build-tools;36.0.0" "ndk;28.2.13676358"` | pass |
-| `frust doctor` (in `app/` with env sourced) | Android checks ✓ |
-| `frust build apk --debug --target-platform android-arm64` | pass — 22.1 MB APK |
-| `aapt2 dump badging app-debug.apk` | package/min/target SDK verified |
-| `frust devices` | no devices found |
+| `cargo fmt --check` (in `app/`) | pass |
+| `cargo clippy --locked --target aarch64-linux-android --all-targets -- -D warnings` | pass |
+| `cargo check --locked --target aarch64-linux-android` | pass |
+| `frust build apk --debug --target-platform android-arm64` | pass — 40.9 MB APK |
+| `aapt2 dump badging app-debug.apk` | package/minSdk/targetSdk verified |
 
 ## Next concrete action
 
-1. Build the Material 3 app shell (Home / Search / Library / Settings navigation,
-   theme, placeholder screens and explicit loading/empty/error states) and rebuild
-   the debug APK.
-2. Add `crates/ytm-core` with typed models and the first pure-Rust data slice, wire
-   it into the UI, and add unit tests runnable on the host.
-3. When a physical device is attached, run the Frust maturity gate and the
-   Rust-to-UI flow on-device, then the Media3 playback proof of concept.
+1. Set up a workspace so shared crates live at `crates/ytm-core` and can be
+   tested from the workspace (`cargo test -p ytm-core`).
+2. Extract the anonymous search slice from upstream ytm-rs (`model.rs` minus
+   egui helpers, `ytmapi.rs` with injectable session store, search parsing) with
+   fixture-based tests and typed errors.
+3. Wire search into the Search screen off the UI thread (generation epoch,
+   debounce, explicit Idle/Loading/Empty/Error/Ready states).
+4. On a physical device: run the Frust maturity gate, verify navigation/theme/
+   search data flow on-device, then start the Media3 playback proof of concept.

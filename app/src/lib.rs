@@ -1,40 +1,65 @@
-use frust::{Align, Alignment, Component, CrossAxisAlignment, View, column, icon, scaffold, text};
-use frust_material::{AppBarContainer, app_bar, fab, icons};
+//! `ytm-rs-android`: a native Android music client built with Frust.
+//!
+//! This milestone is the app shell: four Material 3 destinations behind a
+//! bottom navigation bar, explicit empty/not-connected states, and a working
+//! light/dark theme toggle. No backend requests or playback exist yet.
+
+mod app;
+mod screens;
+mod theme;
+
+use frust::{AnyView, Component, Theme, View, any, icon, safe_area, scaffold, use_context};
+use frust_material::{app_bar, icons, nav_item, navigation_bar};
+
+use app::{AppState, Tab};
 
 #[derive(Default)]
 pub struct YtmAndroidApp;
-
-pub struct AppState {
-    pub count: u32,
-}
 
 impl Component for YtmAndroidApp {
     type State = AppState;
 
     fn init(&self) -> AppState {
-        AppState { count: 0 }
+        AppState::default()
     }
 
     fn build(&self, state: &mut AppState) -> impl View<AppState> {
-        scaffold(Align(
-            Alignment::CENTER,
-            column()
-                .child(text("You have pushed the button this many times:"))
-                .child(text(state.count.to_string()).size(48.0))
-                .cross_axis(CrossAxisAlignment::Center),
-        ))
-        .app_bar(
-            app_bar("Ytm Android")
-                .container(AppBarContainer::InversePrimary)
-                .elevation(2),
-        )
-        .fab(Self::increment_fab())
-    }
-}
+        let theme = use_context::<Theme>().unwrap_or_else(frust_material::baseline);
+        let selected = state.tab.index();
+        let title = state.tab.label();
 
-impl YtmAndroidApp {
-    fn increment_fab() -> impl View<AppState> {
-        fab(icon(icons::ADD), |state: &mut AppState| state.count += 1).label("Increment")
+        let destinations = Tab::ALL
+            .into_iter()
+            .map(|tab| {
+                let glyph = match tab {
+                    Tab::Home => icons::HOME,
+                    Tab::Search => icons::SEARCH,
+                    Tab::Library => icons::FAVORITE,
+                    Tab::Settings => icons::TUNE,
+                };
+                nav_item::<AppState>(tab.label()).icon(icon(glyph))
+            })
+            .collect();
+
+        let nav_bar = navigation_bar(
+            destinations,
+            selected,
+            |state: &mut AppState, index: usize| {
+                state.tab = Tab::from_index(index);
+            },
+        );
+
+        let body: AnyView<AppState> = match state.tab {
+            Tab::Home => any(screens::home_screen()),
+            Tab::Search => any(screens::search_screen(state)),
+            Tab::Library => any(screens::library_screen()),
+            Tab::Settings => any(screens::settings_screen(state)),
+        };
+
+        scaffold::<AppState, _>(safe_area::<AppState, _>(body).top(false).bottom(false))
+            .app_bar(app_bar::<AppState>(title))
+            .bottom_bar(nav_bar)
+            .background(theme.scheme().surface)
     }
 }
 

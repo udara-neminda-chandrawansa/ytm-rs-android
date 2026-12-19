@@ -73,7 +73,35 @@ frust build apk --debug --target-platform android-arm64
   library manifest), although it is not declared in `app/android/app/src/main/AndroidManifest.xml`.
 - Not installed or launched: no device/emulator attached. No runtime claim.
 
-### 2. Earlier checks
+### 2. App shell — debug APK (2026-12-20)
+
+Code: Material 3 scaffold + bottom navigation over four screens (Home, Search,
+Library, Settings), controlled search text, light/dark theme switch, and pure
+`AppState`/`Tab` unit tests (compiled, not executed on host).
+
+```bash
+cd /home/unc/frust/app
+source ../scripts/android-env.sh
+cargo fmt --check
+cargo clippy --locked --target aarch64-linux-android --all-targets -- -D warnings
+frust build apk --debug --target-platform android-arm64
+```
+
+- `cargo fmt --check`: pass.
+- `cargo clippy ... -D warnings`: pass, 0 warnings.
+- Gradle: **BUILD SUCCESSFUL in 18s** (incremental; 67 tasks, 5 executed).
+- Artifact: `app/build/android/app/outputs/apk/debug/app-debug.apk` —
+  40,947,113 bytes (39.0 MiB), SHA-256
+  `d2062fb7576fd8982f1c930db1cd98113a638c540984676fd6ef5f0ab6272e8b`.
+- `lib/arm64-v8a/libytm_android.so` (17,715,456 bytes), `classes.dex`
+  (5,435,364 bytes), `AndroidManifest.xml` (5,276 bytes); 127 entries.
+- `aapt2 dump badging`: unchanged package/minSdk 29/targetSdk 36, INTERNET
+  permission present.
+- Note: the zip has a ~17.4 MB gap before `AndroidManifest.xml` and grew from
+  22 MB to 41 MB with only ~0.3 MB more native code; not yet investigated.
+- Not installed or launched: no device/emulator attached. No runtime claim.
+
+### 3. Earlier checks
 
 | Check | Result |
 |---|---|
