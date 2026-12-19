@@ -3,8 +3,9 @@
 A native Android music client built with [Frust](https://github.com/frust-rs/frust),
 reusing portable logic from [ytm-rs](https://github.com/grapedjuice/ytm-rs).
 
-> **Status: Phase 0 — repository reconnaissance.** No app code exists yet. See
-> [`STATUS.md`](STATUS.md) for the live handoff state and
+> **Status: Phase 0/1 — toolchain proven, starter APK builds.** The app is still
+> the generated Frust Material 3 starter; nothing has been run on a device or
+> emulator yet. See [`STATUS.md`](STATUS.md) for the live handoff state and
 > [`docs/UPSTREAM_AUDIT.md`](docs/UPSTREAM_AUDIT.md) for the upstream audit.
 
 ## What this is
@@ -39,10 +40,12 @@ upstream/       Read-only reference clones (gitignored)
 The Frust starter project has been scaffolded at `app/`:
 
 ```bash
+source scripts/android-env.sh   # user-local JDK 21 + Android SDK + NDK
 cd app
-frust doctor     # checks the toolchain; currently missing SDK/JDK/cargo-ndk
-frust run -d <device-id>   # build, install and launch on Android
-cargo run        # desktop preview (needs a Vulkan/Metal adapter)
+frust doctor                    # Android checks pass; optional web tools warn
+frust build apk --debug --target-platform android-arm64
+frust run --debug -d <device-id>   # build, install and launch on a device
+cargo run                       # desktop preview (needs a Vulkan/Metal adapter)
 ```
 
 See [`docs/BUILDING.md`](docs/BUILDING.md) for the exact toolchain, pinned

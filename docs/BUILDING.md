@@ -4,59 +4,96 @@ Exact environment notes for this project. Update this file whenever a version is
 installed or changed. Nothing here is assumed from memory: each entry records what
 was checked and when.
 
-## Host inspected (2026-12-18)
+## Host (2026-12-20)
 
 | Item | Value |
 |---|---|
 | OS | Linux, x86_64 |
-| Working dir | `/home/unc/frust` (not a git repo until this phase) |
-| Disk free | ~59 GB on `/` |
-| `sudo` | unavailable (password required); install tooling under `$HOME` or project-local |
-| Network | reachable: GitHub, crates.io, frust.dev |
+| Working dir | `/home/unc/frust` |
+| Disk free | ~57 GB on `/` after toolchain install and first build |
+| `sudo` | unavailable (password required); toolchain installed under `$HOME/toolchains` |
+| Device | no emulator or physical device (emulator/system image deliberately not downloaded) |
 
-## Installed
+## Installed toolchain
 
-| Tool | Version | Notes |
+All paths are user-local. Activate with `source scripts/android-env.sh` before
+running `frust` or Gradle.
+
+| Tool | Version / path | Notes |
 |---|---|---|
-| rustup | 1.29.3 | |
-| rustc / cargo | 1.100.1 (2026-11-25) | `rust-toolchain.toml` pins 1.100.0, matching Frust 0.6.9; rustup will fetch it on first build |
-| Rust Android targets | `aarch64-linux-android`, `armv7-linux-androideabi`, `x86_64-linux-android` | added with `rustup target add` |
-| Frust CLI | 0.6.9 (crates.io) | installed with `cargo install frust-cli --version 0.6.9 --locked` (4m06s); binary at `~/.cargo/bin/frust` |
+| rustup | 1.29.3 | `rust-toolchain.toml` pins Rust 1.100.0 |
+| Rust Android targets | `aarch64-linux-android`, `armv7-linux-androideabi`, `x86_64-linux-android` | installed |
+| Frust CLI | 0.6.9 (`~/.cargo/bin/frust`) | `cargo install frust-cli --version 0.6.9 --locked` |
+| JDK | Temurin 21.0.13.1+2 LTS (`~/toolchains/jdk-21`) | Adoptium `OpenJDK21U-jdk_x64_linux_hotspot_21.0.13.1_2.tar.gz` (208 MB) |
+| Android cmdline-tools | `commandlinetools-linux-17093898_latest` (`~/toolchains/android-sdk/cmdline-tools/latest`) | first run downloads Android CLI 1.1.17205650 |
+| platform-tools | 37.0.3 | `adb` 9.1 MB download |
+| Platform | `platforms;android-36` | compileSdk/targetSdk 36 (r02) |
+| Build tools | `36.0.0` | AGP 9.3.0 |
+| NDK | `28.2.13676358` | 2.1 GB unpacked |
+| `cargo-ndk` | 4.1.2 (`~/.cargo/bin/cargo-ndk`) | `cargo install cargo-ndk --locked` |
+| Gradle | wrapper 9.5.1 (downloaded by wrapper into `~/.gradle`) | AGP 9.3.0 |
+| Android SDK packages | **no** `emulator`, **no** system image | user chose device-less development |
+| Optional web tools | wasm32 target, wasm-bindgen, wasm-opt not installed | not a target platform; `frust doctor` reports them as warnings |
 
-## Missing (blocks Android build)
+`frust doctor` in `app/` now reports `[✓]` for Rust toolchain, Mobile Rust targets,
+cargo-ndk, Android toolchain, and all platform-package resolution. It still exits
+non-zero only because the optional Web `wasm-bindgen CLI` is absent.
 
-Frust's `docs/development/build-and-environment.md` requires all of these for
-`frust run`/`build` on Android:
+## Environment
 
-| Tool | Required | Status |
-|---|---|---|
-| JDK | 17+ on `JAVA_HOME` | **missing** — no `java` on PATH, no `/usr/lib/jvm` |
-| Android SDK | `ANDROID_HOME`/`ANDROID_SDK_ROOT` with platform/build-tools | **missing** — env unset, no SDK found |
-| Android NDK | `28.2.13676358` under the SDK (override: `FRUST_ANDROID_NDK_VERSION`) | **missing** |
-| `cargo-ndk` | any current version | **missing** |
-| `adb` / emulator / device | platform-tools + AVD or USB device | **missing** |
-| Gradle | generated wrapper is expected; no system Gradle required | not checked (no SDK) |
+```bash
+source /home/unc/frust/scripts/android-env.sh
+```
 
-`frust doctor` is the authoritative check once the SDK/JDK exist.
+Sets `JAVA_HOME` (`~/toolchains/jdk-21`), `ANDROID_HOME`/`ANDROID_SDK_ROOT`
+(`~/toolchains/android-sdk`), `ANDROID_NDK_HOME`
+(`$ANDROID_HOME/ndk/28.2.13676358`), and prepends the JDK, `sdkmanager`, `adb`,
+`cargo` bin dirs to `PATH`. This was not added to `~/.bashrc`; source it per shell
+or add it there yourself.
 
-## Install plan (no sudo)
+## Verified builds
 
-Because `sudo` is unavailable, use user-local installs:
+### 1. Unmodified starter — debug APK (2026-12-20)
 
-1. **JDK 17+** — download a Temurin 17/21 tarball into `$HOME/toolchains/jdk`,
-   then `export JAVA_HOME=$HOME/toolchains/jdk`.
-2. **Android command-line tools** — download `commandlinetools-linux-*.zip` into
-   `$HOME/toolchains/android-sdk/cmdline-tools/latest`, then
-   `export ANDROID_HOME=$HOME/toolchains/android-sdk`.
-3. **SDK packages** —
-   `sdkmanager "platform-tools" "platforms;android-35" "build-tools;35.0.0" "ndk;28.2.13676358"`.
-4. **cargo-ndk** — `cargo install cargo-ndk --locked`.
-5. **Emulator** (optional but required for device tests) —
-   `sdkmanager "emulator" "system-images;android-35;google_apis;x86_64"`, then
-   `avdmanager create avd`.
+```bash
+cd /home/unc/frust/app
+source ../scripts/android-env.sh
+frust build apk --debug --target-platform android-arm64
+```
 
-These downloads are several GB; they were not performed in this phase. Record the
-result here when they are.
+- Result: **BUILD SUCCESSFUL** (Gradle 14m27s first build; 67 tasks).
+- Artifact: `app/build/android/app/outputs/apk/debug/app-debug.apk`
+- Size: 23,222,433 bytes (22.1 MB)
+- SHA-256: `583129766dd7cb33271fe6a09629c019a6731494495761a4f5db6a146598f893`
+- Contents: `lib/arm64-v8a/libytm_android.so` (17,425,496 bytes), `classes.dex`
+  (5,435,364 bytes), `AndroidManifest.xml` (5,276 bytes).
+- `aapt2 dump badging`: package `dev.ytmrs.ytm_android`, versionCode 1,
+  versionName 1.0.0, minSdk 29, targetSdk 36, compileSdk 36, label `Ytm Android`.
+  **INTERNET permission is present in the merged APK** (from the `frust-embedding`
+  library manifest), although it is not declared in `app/android/app/src/main/AndroidManifest.xml`.
+- Not installed or launched: no device/emulator attached. No runtime claim.
+
+### 2. Earlier checks
+
+| Check | Result |
+|---|---|
+| `frust create app --org dev.ytmrs --project-name ytm_android --description "Native YouTube Music client for Android" --platforms android` | pass — 41 files; `app/android/local.properties` wired to `frust-shell-android-0.6.9` embedding |
+| `frust devices` | no devices found |
+| Desktop `cargo check` | not attempted — `pkg-config --exists fontconfig` fails on this host |
+| `cargo test` on upstream ytm-rs | not run (needs ALSA/GTK-3/WebKitGTK/xdo/AppIndicator) |
+
+## Disk use (measured 2026-12-20)
+
+| Path | Size |
+|---|---:|
+| `~/toolchains/android-sdk` | 2.7 GB |
+| `~/toolchains/jdk-21` (symlink target) | ~330 MB |
+| `~/.gradle` | 985 MB |
+| `~/.cargo/registry` | 1.4 GB |
+| `app/build` | 4.8 GB |
+| Free on `/` | 57 GB |
+
+Download archives were deleted after extraction.
 
 ## Reference clones
 
@@ -73,30 +110,16 @@ Pinned ytm-rs commit: `c6be612f8d112609d61835272cd5d6f148f87767` (see
 ## Commands
 
 ```bash
-# Scaffold the app (from the repository root; writes into app/)
-frust create app --org dev.ytmrs --project-name ytm-rs-android \
-  --description "Native YouTube Music client for Android" --platforms android
-
-# Desktop preview / Android run (after SDK/JDK exist)
-cargo run
-frust run -d <device>
-
-# Checks
+# Checks (inside app/)
+source ../scripts/android-env.sh
 cargo fmt --check
 cargo clippy --locked --all-targets -- -D warnings
 cargo test --locked
+
+# Build a debug APK without a device
+frust build apk --debug --target-platform android-arm64
+
+# Run once a physical device is attached
+adb devices
+frust run --debug -d <device-id>
 ```
-
-## Verified so far
-
-| Check | Result |
-|---|---|
-| `cargo --version` | pass (1.100.1) |
-| `rustup target add …` | pass |
-| `cargo install frust-cli --version 0.6.9` | in progress at time of writing |
-| `frust create app --org dev.ytmrs --project-name ytm_android --description "Native YouTube Music client for Android" --platforms android` | pass — 41 files; `app/android/local.properties` wired to `frust-shell-android-0.6.9` embedding |
-| `frust doctor` (in `app/`) | Rust toolchain ✓, mobile Rust targets ✓, Android embedding ✓, `frust.toml [web]` ✓; `cargo-ndk` ✗, Android toolchain ✗; optional web/cargo-packager `[!]` |
-| `frust devices` | no devices found |
-| Android build | not possible (no JDK/SDK/NDK) |
-| Desktop `cargo check` | not attempted — `pkg-config --exists fontconfig` fails on this host |
-| `cargo test` on upstream ytm-rs | not run (needs ALSA/GTK-3/WebKitGTK/xdo/AppIndicator) |
