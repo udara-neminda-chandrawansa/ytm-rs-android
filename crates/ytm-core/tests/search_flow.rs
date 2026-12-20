@@ -166,6 +166,16 @@ impl HttpTransport for FakeTransport {
         });
         Box::pin(async move { result })
     }
+
+    fn probe_range(
+        &self,
+        _url: String,
+        _headers: Vec<(String, String)>,
+        _start: u64,
+        _end: u64,
+    ) -> BoxFuture<'_, Result<u16, CoreError>> {
+        Box::pin(async { Ok(206) })
+    }
 }
 
 fn test_api(fake: &Arc<FakeTransport>, store: Arc<dyn StateStore>) -> Api {

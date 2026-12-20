@@ -10,22 +10,16 @@
 
 use std::cell::RefCell;
 use std::rc::Rc;
-use std::sync::{Arc, Mutex, PoisonError};
 use std::time::Duration;
 
 use frust::{AsyncValue, Get, GetUntracked, UseTask, use_task};
-use ytm_core::{
-    Api, CoreError, FileStore, MemoryStore, SearchPage, StateStore, Track, search_more,
-    search_songs_page,
-};
+use ytm_core::{CoreError, SearchPage, Track, search_more, search_songs_page};
+
+use crate::api::ApiProvider;
 
 /// Delay before a query request starts; a newer keystroke restarts the task
 /// and aborts the sleeping request.
 pub const SEARCH_DEBOUNCE: Duration = Duration::from_millis(300);
-
-/// Lazily constructs the core client on first network use. Tests inject a
-/// fixture-backed [`Api`]; production opens the app-private cache store.
-type ApiFactory = Arc<dyn Fn() -> Result<Api, CoreError> + Send + Sync>;
 
 /// What the session task should fetch.
 #[derive(Clone)]
@@ -60,20 +54,13 @@ impl SearchSession {
     /// Start a session with an empty query; the initial fetch resolves to an
     /// empty page without touching the network. Must run on the UI thread
     /// while an owner is active, as for every `use_task` caller.
-    pub fn start() -> Self {
-        Self::start_with(Arc::new(open_api))
-    }
-
-    fn start_with(factory: ApiFactory) -> Self {
+    pub(crate) fn start_with_provider(provider: ApiProvider) -> Self {
         let request = Rc::new(RefCell::new(SearchRequest::Query(String::new())));
-        let api = Arc::new(Mutex::new(None));
         let cell = Rc::clone(&request);
-        let api_slot = Arc::clone(&api);
         let task = use_task(move || {
             let request = cell.borrow().clone();
-            let api_slot = Arc::clone(&api_slot);
-            let factory = Arc::clone(&factory);
-            async move { execute_request(api_slot, factory, request).await }
+            let provider = provider.clone();
+            async move { execute_request(provider, request).await }
         });
         Self { request, task }
     }
@@ -125,8 +112,7 @@ impl SearchSession {
 }
 
 async fn execute_request(
-    api_slot: Arc<Mutex<Option<Arc<Api>>>>,
-    factory: ApiFactory,
+    provider: ApiProvider,
     request: SearchRequest,
 ) -> Result<SearchPage, CoreError> {
     match request {
@@ -135,44 +121,17 @@ async fn execute_request(
                 return Ok(SearchPage::default());
             }
             frust::time::sleep(SEARCH_DEBOUNCE).await;
-            let api = ensure_api(&api_slot, &factory)?;
+            let api = provider.get()?;
             search_songs_page(&api, &query).await
         }
         SearchRequest::More {
             token, previous, ..
         } => {
-            let api = ensure_api(&api_slot, &factory)?;
+            let api = provider.get()?;
             let page = search_more(&api, &token).await?;
             Ok(merge_more(previous, page))
         }
     }
-}
-
-fn ensure_api(slot: &Mutex<Option<Arc<Api>>>, factory: &ApiFactory) -> Result<Arc<Api>, CoreError> {
-    let mut guard = slot.lock().unwrap_or_else(PoisonError::into_inner);
-    if let Some(api) = guard.as_ref() {
-        return Ok(Arc::clone(api));
-    }
-    let api = Arc::new(factory()?);
-    *guard = Some(Arc::clone(&api));
-    Ok(api)
-}
-
-/// Build the core client over an app-private cache file when the platform
-/// data directory is available, otherwise an in-memory store.
-fn open_api() -> Result<Api, CoreError> {
-    let store: Arc<dyn StateStore> = match frust::paths::data_dir() {
-        Some(base) => {
-            let dir = base.join("ytm-android");
-            if std::fs::create_dir_all(&dir).is_ok() {
-                Arc::new(FileStore::new(dir.join("web-state.json")))
-            } else {
-                Arc::new(MemoryStore::new())
-            }
-        }
-        None => Arc::new(MemoryStore::new()),
-    };
-    Api::new(store)
 }
 
 fn merge_more(mut previous: Vec<Track>, page: SearchPage) -> SearchPage {
@@ -195,10 +154,13 @@ mod tests {
     use frust::testing::{Tester, TesterOptions, find};
     use frust::{AnyView, AsyncValue, any, text};
     use ytm_core::{
-        Api, BoxFuture, CoreError, HttpResponse, HttpTransport, MemoryStore, SearchPage, Track,
+        Api, BoxFuture, CoreError, HttpResponse, HttpTransport, MemoryStore, PlaybackCommand,
+        PlaybackError, PlaybackSnapshot, SearchPage, Track,
     };
 
     use super::{SearchSession, merge_more};
+    use crate::api::ApiProvider;
+    use crate::playback::{PlaybackBackend, PlaybackResolver, PlaybackSession};
 
     const PAGE_HTML: &str = include_str!("../../crates/ytm-core/tests/fixtures/music_page.html");
     const SONGS_PAGE: &str =
@@ -227,10 +189,22 @@ mod tests {
     }
 
     /// Fixture-backed transport: no test touches a live endpoint.
+    const PLAYER_PAGE: &str = r#"{
+        "playabilityStatus": {"status": "OK"},
+        "streamingData": {"adaptiveFormats": [{
+            "itag": 251,
+            "url": "https://stream.example/audio",
+            "mimeType": "audio/webm; codecs=\"opus\"",
+            "approxDurationMs": "172000",
+            "averageBitrate": 150000
+        }]}
+    }"#;
+
     #[derive(Default)]
     struct FakeTransport {
         posts: Mutex<Vec<serde_json::Value>>,
         fail_next: AtomicBool,
+        player_unplayable: AtomicBool,
     }
 
     impl FakeTransport {
@@ -255,7 +229,7 @@ mod tests {
     impl HttpTransport for FakeTransport {
         fn post_json(
             &self,
-            _url: String,
+            url: String,
             _headers: Vec<(String, String)>,
             body: serde_json::Value,
         ) -> BoxFuture<'_, Result<HttpResponse, CoreError>> {
@@ -265,7 +239,17 @@ mod tests {
             if fail {
                 return Box::pin(async { Err(CoreError::Network("test offline".to_string())) });
             }
-            let fixture = if continuation { MORE_PAGE } else { SONGS_PAGE };
+            let fixture = if url.contains("/player") {
+                if self.player_unplayable.load(Ordering::SeqCst) {
+                    r#"{"playabilityStatus":{"status":"UNPLAYABLE","reason":"Video unavailable"}}"#
+                } else {
+                    PLAYER_PAGE
+                }
+            } else if continuation {
+                MORE_PAGE
+            } else {
+                SONGS_PAGE
+            };
             Box::pin(async move {
                 Ok(HttpResponse {
                     status: 200,
@@ -290,13 +274,39 @@ mod tests {
                 })
             })
         }
+
+        fn probe_range(
+            &self,
+            _url: String,
+            _headers: Vec<(String, String)>,
+            _start: u64,
+            _end: u64,
+        ) -> BoxFuture<'_, Result<u16, CoreError>> {
+            Box::pin(async { Ok(206) })
+        }
     }
 
-    fn fixture_session(fake: Arc<FakeTransport>) -> SearchSession {
-        SearchSession::start_with(Arc::new(move || {
+    fn fixture_provider(fake: Arc<FakeTransport>) -> ApiProvider {
+        ApiProvider::with_factory(Arc::new(move || {
             let transport: Arc<dyn HttpTransport> = fake.clone();
             Ok(Api::with_transport(transport, Arc::new(MemoryStore::new())))
         }))
+    }
+
+    fn fixture_session(fake: Arc<FakeTransport>) -> SearchSession {
+        SearchSession::start_with_provider(fixture_provider(fake))
+    }
+
+    #[derive(Default)]
+    struct FakeBackend {
+        sent: Mutex<Vec<PlaybackCommand>>,
+    }
+
+    impl PlaybackBackend for FakeBackend {
+        fn send(&self, command: PlaybackCommand) -> Result<(), PlaybackError> {
+            self.sent.lock().unwrap().push(command);
+            Ok(())
+        }
     }
 
     type SessionTester = Tester<SearchSession, AnyView<SearchSession>>;
@@ -447,5 +457,126 @@ mod tests {
                 .find(&find::label(Role::Button, "Load more"))
                 .is_empty()
         );
+    }
+
+    #[test]
+    fn tapping_a_search_row_resolves_and_plays_the_track() {
+        frust_material::install();
+        let fake = Arc::new(FakeTransport::default());
+        let backend = Arc::new(FakeBackend::default());
+        let fake_for_setup = Arc::clone(&fake);
+        let backend_for_setup = Arc::clone(&backend);
+        let mut tester = Tester::new_with(PHONE, &TesterOptions::default(), move || {
+            let provider = fixture_provider(fake_for_setup);
+            let search = SearchSession::start_with_provider(provider.clone());
+            let playback =
+                PlaybackSession::start_with(backend_for_setup, PlaybackSnapshot::default());
+            let resolver = PlaybackResolver::start(provider, playback.command_sender());
+            let state = crate::app::AppState {
+                search: Some(search),
+                playback: Some(playback),
+                resolver: Some(resolver),
+                ..Default::default()
+            };
+            (
+                state,
+                |state: &mut crate::app::AppState| -> AnyView<crate::app::AppState> {
+                    any(crate::screens::search_screen(state))
+                },
+            )
+        });
+
+        tester.tap(find::role(Role::TextInput));
+        tester.pump(Duration::ZERO);
+        tester.send(&InputEvent::Ime(ImeEvent::Commit(
+            "blinding lights".to_string(),
+        )));
+        tester.pump_until("the first fixture row", Duration::from_secs(10), |t| {
+            !t.find(&find::text("Blinding Lights")).is_empty()
+        });
+
+        tester.tap(find::text("Blinding Lights"));
+        tester.pump_until("the resolved play command", Duration::from_secs(10), |_| {
+            !backend.sent.lock().unwrap().is_empty()
+        });
+        let sent = backend.sent.lock().unwrap();
+        assert_eq!(sent.len(), 1);
+        let PlaybackCommand::PlayQueue(items) = &sent[0] else {
+            panic!("expected PlayQueue, got {:?}", sent[0]);
+        };
+        assert_eq!(items.len(), 1);
+        assert_eq!(items[0].id, "_l3v7ZyJZUI");
+        assert_eq!(items[0].title, "Blinding Lights");
+        assert_eq!(items[0].artist, "Emily Dawn, Vive, Sandy Beach");
+        assert_eq!(items[0].url, "https://stream.example/audio");
+        assert_eq!(items[0].mime_type.as_deref(), Some("audio/webm"));
+        assert_eq!(items[0].duration_ms, Some(172_000));
+        assert_eq!(items[0].user_agent.as_deref(), Some(ytm_core::VISIONOS_UA));
+        drop(sent);
+
+        tester.pump_until("the resolved state", Duration::from_secs(10), |t| {
+            matches!(
+                t.state().resolver.as_ref().map(PlaybackResolver::state),
+                Some(AsyncValue::Ready(Some(_)))
+            )
+        });
+        let state = tester.state();
+        let resolved = state
+            .resolver
+            .as_ref()
+            .map(PlaybackResolver::state)
+            .expect("resolver");
+        let AsyncValue::Ready(Some(resolved)) = resolved else {
+            panic!("expected a resolved track");
+        };
+        assert_eq!(resolved.id, "_l3v7ZyJZUI");
+        assert_eq!(resolved.title, "Blinding Lights");
+    }
+
+    #[test]
+    fn resolver_reports_unplayable_track_without_sending_a_command() {
+        frust_material::install();
+        let fake = Arc::new(FakeTransport::default());
+        fake.player_unplayable.store(true, Ordering::SeqCst);
+        let backend = Arc::new(FakeBackend::default());
+        let backend_for_setup = Arc::clone(&backend);
+        let fake_for_setup = Arc::clone(&fake);
+        let mut tester = Tester::new_with(PHONE, &TesterOptions::default(), move || {
+            let provider = fixture_provider(fake_for_setup);
+            let playback =
+                PlaybackSession::start_with(backend_for_setup, PlaybackSnapshot::default());
+            let resolver = PlaybackResolver::start(provider, playback.command_sender());
+            let state = crate::app::AppState {
+                playback: Some(playback),
+                resolver: Some(resolver),
+                ..Default::default()
+            };
+            (
+                state,
+                |_state: &mut crate::app::AppState| -> AnyView<crate::app::AppState> {
+                    any(text("resolver"))
+                },
+            )
+        });
+
+        let track = Track {
+            id: "unplayable".to_string(),
+            title: "Unplayable".to_string(),
+            ..Track::default()
+        };
+        tester.state().resolver.as_ref().unwrap().play(track);
+        tester.pump_until("the resolver error", Duration::from_secs(10), |t| {
+            matches!(
+                t.state().resolver.as_ref().map(PlaybackResolver::state),
+                Some(AsyncValue::Error(_))
+            )
+        });
+        let state = tester.state();
+        let resolver = state.resolver.as_ref().unwrap();
+        let AsyncValue::Error(error) = resolver.state() else {
+            panic!("expected a resolver error");
+        };
+        assert_eq!(error.to_string(), "This track is not available to play");
+        assert!(backend.sent.lock().unwrap().is_empty());
     }
 }

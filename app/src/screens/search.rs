@@ -10,17 +10,24 @@ use frust_material::{
     ProgressValue, TextFieldVariant, card_list_items, icons, linear_progress, list_item,
     outlined_button, outlined_card, text_field,
 };
-use ytm_core::{SearchPage, Track};
+use ytm_core::{PlaybackSnapshot, PlaybackStatus, SearchPage, Track};
 
 use crate::app::AppState;
+use crate::playback::PlaybackResolver;
 use crate::search::SearchSession;
 
 pub fn search_screen(state: &AppState) -> impl View<AppState> {
     let query = state.search_query.trim().to_string();
+    let snapshot = state
+        .playback
+        .as_ref()
+        .map(|playback| playback.snapshot())
+        .unwrap_or_default();
+    let resolver = state.resolver.as_ref();
     let body: AnyView<AppState> = if query.is_empty() {
         any(prompt_card())
     } else if let Some(session) = state.search.as_ref() {
-        search_body(&query, session)
+        search_body(&query, session, resolver, &snapshot)
     } else {
         any(unavailable_card())
     };
@@ -48,18 +55,30 @@ pub fn search_screen(state: &AppState) -> impl View<AppState> {
     )
 }
 
-fn search_body(query: &str, session: &SearchSession) -> AnyView<AppState> {
+fn search_body(
+    query: &str,
+    session: &SearchSession,
+    resolver: Option<&PlaybackResolver>,
+    snapshot: &PlaybackSnapshot,
+) -> AnyView<AppState> {
     let loading_more = session.loading_more();
     match session.state() {
         AsyncValue::Idle => any(prompt_card()),
-        AsyncValue::Loading(Some(page)) if loading_more && !page.tracks.is_empty() => any(
-            results_card(query, page, Some("Loading more songs…"), false),
-        ),
+        AsyncValue::Loading(Some(page)) if loading_more && !page.tracks.is_empty() => {
+            any(results_card(
+                query,
+                page,
+                Some("Loading more songs…"),
+                false,
+                resolver,
+                snapshot,
+            ))
+        }
         AsyncValue::Loading(_) => any(loading_card(query)),
         AsyncValue::Ready(page) if page.tracks.is_empty() => {
             any(empty_card(query, page.continuation.is_some()))
         }
-        AsyncValue::Ready(page) => any(results_card(query, page, None, true)),
+        AsyncValue::Ready(page) => any(results_card(query, page, None, true, resolver, snapshot)),
         AsyncValue::Error(err) => any(error_card(query, loading_more, &err.to_string())),
     }
 }
@@ -157,6 +176,8 @@ fn results_card(
     page: SearchPage,
     status: Option<&str>,
     allow_more: bool,
+    resolver: Option<&PlaybackResolver>,
+    snapshot: &PlaybackSnapshot,
 ) -> impl View<AppState> {
     let count = page.tracks.len();
     let heading = match count {
@@ -164,11 +185,33 @@ fn results_card(
         n => format!("{n} songs for \"{query}\""),
     };
     let has_more = allow_more && page.continuation.is_some();
+    let can_play = resolver.is_some();
+
+    let mut resolving: Option<Track> = None;
+    let mut resolve_error: Option<String> = None;
+    if let Some(resolver) = resolver {
+        match resolver.state() {
+            AsyncValue::Loading(_) => resolving = resolver.current_track(),
+            AsyncValue::Error(err) => {
+                resolve_error = Some(match resolver.current_track() {
+                    Some(track) => format!("Could not play \"{}\": {err}", track.title),
+                    None => format!("Could not play track: {err}"),
+                });
+            }
+            _ => {}
+        }
+    }
 
     let mut content = column::<AppState>()
         .cross_axis(CrossAxisAlignment::Stretch)
         .gap(12.0)
         .child(text(heading).size(18.0));
+
+    if can_play {
+        content = content.child(
+            text("Tap a song to resolve and play it through the Android media service.").size(12.0),
+        );
+    }
 
     if let Some(status) = status {
         content = content
@@ -176,8 +219,62 @@ fn results_card(
             .child(text(status.to_string()).size(14.0));
     }
 
+    if let Some(track) = resolving.as_ref() {
+        content = content
+            .child(linear_progress(ProgressValue::Indeterminate))
+            .child(text(format!("Resolving \"{}\"…", track.title)).size(14.0));
+    }
+
+    if let Some(message) = resolve_error {
+        content = content.child(text(message).size(14.0));
+        if can_play {
+            content = content.child(outlined_button::<AppState, _>(
+                "Retry play",
+                |state: &mut AppState| {
+                    if let Some(resolver) = state.resolver.as_ref() {
+                        resolver.retry();
+                    }
+                },
+            ));
+        }
+    }
+
+    if let Some(item) = snapshot.current.as_ref()
+        && !matches!(
+            snapshot.status,
+            PlaybackStatus::Idle | PlaybackStatus::Error
+        )
+    {
+        content = content.child(
+            text(format!(
+                "Player: {} — {}",
+                playback_status_label(snapshot.status),
+                item.title
+            ))
+            .size(14.0),
+        );
+    }
+
+    if let Some(error) = snapshot.error.as_ref() {
+        content = content.child(text(format!("Playback error: {}", error.message)).size(14.0));
+    }
+
+    let current_id = snapshot.current.as_ref().map(|item| item.id.as_str());
     content = content.child(card_list_items(page.tracks.iter().map(|track| {
-        list_item::<AppState>(track.title.clone()).supporting(track_supporting_line(track))
+        let selected = current_id == Some(track.id.as_str())
+            || resolving.as_ref().is_some_and(|item| item.id == track.id);
+        let mut row = list_item::<AppState>(track.title.clone())
+            .supporting(track_supporting_line(track))
+            .selected(selected);
+        if can_play {
+            let track = track.clone();
+            row = row.on_press(move |state: &mut AppState| {
+                if let Some(resolver) = state.resolver.as_ref() {
+                    resolver.play(track.clone());
+                }
+            });
+        }
+        row
     })));
 
     if has_more {
@@ -192,6 +289,18 @@ fn results_card(
     }
 
     content
+}
+
+fn playback_status_label(status: PlaybackStatus) -> &'static str {
+    match status {
+        PlaybackStatus::Idle => "Idle",
+        PlaybackStatus::Loading => "Loading",
+        PlaybackStatus::Playing => "Playing",
+        PlaybackStatus::Paused => "Paused",
+        PlaybackStatus::Buffering => "Buffering",
+        PlaybackStatus::Ended => "Ended",
+        PlaybackStatus::Error => "Error",
+    }
 }
 
 /// M:ss duration shown in a search result row; unknown durations return `None`.

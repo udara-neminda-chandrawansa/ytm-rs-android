@@ -62,6 +62,17 @@ pub trait HttpTransport: Send + Sync {
         url: String,
         headers: Vec<(String, String)>,
     ) -> BoxFuture<'_, Result<HttpResponse, CoreError>>;
+
+    /// Send a GET with a bounded `Range: bytes=start-end` header and return only
+    /// the response status, without downloading the body. Used to detect stream
+    /// servers that cut file URLs off past a byte offset.
+    fn probe_range(
+        &self,
+        url: String,
+        headers: Vec<(String, String)>,
+        start: u64,
+        end: u64,
+    ) -> BoxFuture<'_, Result<u16, CoreError>>;
 }
 
 /// Production HTTP transport using reqwest over rustls (ring provider) with
@@ -172,6 +183,27 @@ impl HttpTransport for ReqwestTransport {
                 set_cookie,
                 final_url,
             })
+        })
+    }
+
+    fn probe_range(
+        &self,
+        url: String,
+        headers: Vec<(String, String)>,
+        start: u64,
+        end: u64,
+    ) -> BoxFuture<'_, Result<u16, CoreError>> {
+        let client = self.client.clone();
+        Box::pin(async move {
+            let mut req = client
+                .get(&url)
+                .timeout(Duration::from_secs(8))
+                .header(reqwest::header::RANGE, format!("bytes={start}-{end}"));
+            for (name, value) in headers {
+                req = req.header(name.as_str(), value.as_str());
+            }
+            let resp = req.send().await.map_err(|e| map_reqwest_error(&e))?;
+            Ok(resp.status().as_u16())
         })
     }
 }
@@ -411,6 +443,47 @@ impl Api {
             };
         }
         attempt.map_err(|e| e.error)
+    }
+
+    /// POST a JSON request to an absolute InnerTube URL outside the music host
+    /// (the anonymous `/player` endpoint on www.youtube.com).
+    pub(crate) async fn post_inner(
+        &self,
+        url: &str,
+        headers: Vec<(String, String)>,
+        body: Value,
+    ) -> Result<Value, CoreError> {
+        let resp = self
+            .transport
+            .post_json(url.to_owned(), headers, body)
+            .await?;
+        if !(200..300).contains(&resp.status) {
+            return Err(AttemptError::from_status(resp.status).error);
+        }
+        serde_json::from_str(&resp.body)
+            .map_err(|_| CoreError::Parse("YouTube returned an invalid response".into()))
+    }
+
+    /// GET text from an absolute media URL (an HLS master manifest).
+    pub(crate) async fn get_text(
+        &self,
+        url: &str,
+        headers: Vec<(String, String)>,
+    ) -> Result<HttpResponse, CoreError> {
+        self.transport.get_text(url.to_owned(), headers).await
+    }
+
+    /// Probe a bounded byte range on an absolute media URL and return its status.
+    pub(crate) async fn probe_range(
+        &self,
+        url: &str,
+        headers: Vec<(String, String)>,
+        start: u64,
+        end: u64,
+    ) -> Result<u16, CoreError> {
+        self.transport
+            .probe_range(url.to_owned(), headers, start, end)
+            .await
     }
 
     async fn call_once(

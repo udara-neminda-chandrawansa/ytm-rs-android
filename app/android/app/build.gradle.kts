@@ -296,6 +296,7 @@ dependencies {
     // plugin pins): ExoPlayer for playback and MediaSession/MediaSessionService
     // for background audio, lock-screen metadata and transport controls.
     implementation("androidx.media3:media3-exoplayer:1.11.0")
+    implementation("androidx.media3:media3-exoplayer-hls:1.11.0")
     implementation("androidx.media3:media3-session:1.11.0")
     // frust:plugin-dependencies — plugin-contributed dependencies go below.
 }

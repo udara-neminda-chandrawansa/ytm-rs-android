@@ -23,6 +23,8 @@ pub enum CoreError {
     Parse(String),
     /// The service is unavailable in this region or answered with 5xx.
     Unavailable(String),
+    /// The track cannot be played anonymously (region, age, or no audio stream).
+    Unplayable(String),
     /// Work was superseded by a newer request or a closed screen.
     Cancelled,
     /// A local invariant or platform integration failed.
@@ -41,6 +43,7 @@ impl fmt::Display for CoreError {
             CoreError::NotFound => f.write_str("Not found"),
             CoreError::Parse(detail) => write!(f, "Invalid response: {detail}"),
             CoreError::Unavailable(detail) => write!(f, "Service unavailable: {detail}"),
+            CoreError::Unplayable(detail) => f.write_str(detail),
             CoreError::Cancelled => f.write_str("Request cancelled"),
             CoreError::Internal(detail) => write!(f, "Internal error: {detail}"),
         }

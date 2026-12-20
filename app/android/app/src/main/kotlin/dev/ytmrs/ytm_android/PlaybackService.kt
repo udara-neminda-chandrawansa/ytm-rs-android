@@ -5,6 +5,7 @@ import android.content.Intent
 import android.media.AudioDeviceCallback
 import android.media.AudioDeviceInfo
 import android.media.AudioManager
+import android.net.Uri
 import android.os.Bundle
 import android.os.Handler
 import android.os.Looper
@@ -16,14 +17,20 @@ import androidx.media3.common.MediaMetadata
 import androidx.media3.common.PlaybackException
 import androidx.media3.common.Player
 import androidx.media3.common.util.UnstableApi
+import androidx.media3.datasource.DefaultDataSource
+import androidx.media3.datasource.DefaultHttpDataSource
 import androidx.media3.exoplayer.ExoPlayer
+import androidx.media3.exoplayer.hls.HlsMediaSource
+import androidx.media3.exoplayer.source.DefaultMediaSourceFactory
+import androidx.media3.exoplayer.source.MediaSource
+import androidx.media3.exoplayer.source.ProgressiveMediaSource
 import androidx.media3.session.MediaSession
 import androidx.media3.session.MediaSessionService
 import org.json.JSONArray
 import org.json.JSONObject
 
 /**
- * Authoritative Android playback owner for the proof of concept.
+ * Authoritative Android playback owner.
  *
  * Media3's [MediaSessionService] owns the ExoPlayer, publishes the media
  * notification / lock-screen controls, handles media-button and Bluetooth
@@ -31,9 +38,10 @@ import org.json.JSONObject
  * or the screen is locked. The service handles audio focus and noisy-device
  * events through ExoPlayer, and reports a throttled JSON snapshot to Rust.
  *
- * The proof of concept plays two original synthesized WAV assets bundled in
- * `assets/`; the ytm-rs stream adapter is connected only after this service
- * passes the device gate.
+ * It plays both the bundled synthesized test tones and resolved anonymous
+ * YouTube Music audio streams (progressive WebM/Opus or MP4/AAC, or HLS AAC
+ * playlists when the progressive URLs are cut off). Stream URLs arrive only as
+ * command input and are never included in snapshots or logs.
  */
 @OptIn(UnstableApi::class)
 class PlaybackService : MediaSessionService() {
@@ -106,7 +114,16 @@ class PlaybackService : MediaSessionService() {
             .setContentType(C.AUDIO_CONTENT_TYPE_MUSIC)
             .build()
 
+        val httpDataSourceFactory = DefaultHttpDataSource.Factory()
+            .setUserAgent(STREAM_USER_AGENT)
+            .setAllowCrossProtocolRedirects(true)
+            .setConnectTimeoutMs(15_000)
+            .setReadTimeoutMs(20_000)
+        val dataSourceFactory = DefaultDataSource.Factory(this, httpDataSourceFactory)
+        val mediaSourceFactory = DefaultMediaSourceFactory(dataSourceFactory)
+
         val exoPlayer = ExoPlayer.Builder(this)
+            .setMediaSourceFactory(mediaSourceFactory)
             .setAudioAttributes(audioAttributes, /* handleAudioFocus = */ true)
             .setHandleAudioBecomingNoisy(true)
             .setWakeMode(C.WAKE_MODE_LOCAL)
@@ -145,6 +162,10 @@ class PlaybackService : MediaSessionService() {
         when (action) {
             ACTION_START_TEST_QUEUE -> {
                 startTestQueue()
+                return START_NOT_STICKY
+            }
+            ACTION_PLAY_QUEUE -> {
+                playQueue(intent.getStringExtra(EXTRA_QUEUE_JSON))
                 return START_NOT_STICKY
             }
             ACTION_PLAY -> {
@@ -214,6 +235,95 @@ class PlaybackService : MediaSessionService() {
         exoPlayer.play()
         emitSnapshot()
         updatePositionTicker()
+    }
+
+    private fun playQueue(itemsJson: String?) {
+        val exoPlayer = player ?: return
+        val sources = try {
+            parseQueueSources(itemsJson)
+        } catch (error: Exception) {
+            // Never log the payload: it contains stream URLs.
+            emitErrorSnapshot("Could not load track", false)
+            return
+        }
+        if (sources.isEmpty()) {
+            emitErrorSnapshot("Could not load track", false)
+            return
+        }
+        playbackError = null
+        exoPlayer.setMediaSources(sources, 0, 0L)
+        exoPlayer.prepare()
+        exoPlayer.play()
+        emitSnapshot()
+        updatePositionTicker()
+    }
+
+    private fun parseQueueSources(itemsJson: String?): List<MediaSource> {
+        if (itemsJson.isNullOrBlank()) return emptyList()
+        val array = JSONArray(itemsJson)
+        val sources = ArrayList<MediaSource>(array.length())
+        for (index in 0 until array.length()) {
+            val obj = array.getJSONObject(index)
+            val metadata = MediaMetadata.Builder()
+                .setTitle(obj.optString("title", ""))
+                .setArtist(obj.optString("artist", ""))
+            if (!obj.isNull("album")) {
+                val album = obj.optString("album", "")
+                if (album.isNotEmpty()) metadata.setAlbumTitle(album)
+            }
+            if (!obj.isNull("duration_ms")) {
+                val durationMs = obj.optLong("duration_ms", 0L)
+                if (durationMs > 0L) metadata.setDurationMs(durationMs)
+            }
+            val url = obj.getString("url")
+            val mimeType = if (!obj.isNull("mime_type")) obj.optString("mime_type", "") else ""
+            val builder = MediaItem.Builder()
+                .setMediaId(obj.getString("id"))
+                .setUri(url)
+                .setMediaMetadata(metadata.build())
+            if (mimeType.isNotEmpty()) builder.setMimeType(mimeType)
+            // Each resolved stream is fetched with the user agent of the
+            // InnerTube client that produced it (visionOS normally, iOS
+            // Producer for Made-for-Kids fallback).
+            val userAgent = if (!obj.isNull("user_agent")) {
+                obj.optString("user_agent", "").ifEmpty { STREAM_USER_AGENT }
+            } else {
+                STREAM_USER_AGENT
+            }
+            val httpFactory = DefaultHttpDataSource.Factory()
+                .setUserAgent(userAgent)
+                .setAllowCrossProtocolRedirects(true)
+                .setConnectTimeoutMs(15_000)
+                .setReadTimeoutMs(20_000)
+            val dataSourceFactory = DefaultDataSource.Factory(this, httpFactory)
+            val item = builder.build()
+            val isHls = mimeType.equals("application/x-mpegURL", ignoreCase = true) ||
+                mimeType.equals("application/vnd.apple.mpegurl", ignoreCase = true) ||
+                Uri.parse(url).path?.endsWith(".m3u8", ignoreCase = true) == true
+            val source = if (isHls) {
+                HlsMediaSource.Factory(dataSourceFactory).createMediaSource(item)
+            } else {
+                ProgressiveMediaSource.Factory(dataSourceFactory).createMediaSource(item)
+            }
+            sources.add(source)
+        }
+        return sources
+    }
+
+    private fun emitErrorSnapshot(message: String, retryable: Boolean) {
+        val snapshot = JSONObject()
+            .put("status", "error")
+            .put("current", JSONObject.NULL)
+            .put("position_ms", 0L)
+            .put("duration_ms", JSONObject.NULL)
+            .put("buffered_ms", JSONObject.NULL)
+            .put("queue", JSONArray())
+            .put("current_index", JSONObject.NULL)
+            .put("repeat", "off")
+            .put("shuffle", false)
+            .put("error", JSONObject().put("message", message).put("retryable", retryable))
+            .put("audio_route", currentAudioRoute() ?: JSONObject.NULL)
+        PlaybackBridge.deliverSnapshot(snapshot.toString())
     }
 
     private fun stopPlayback() {
@@ -372,6 +482,7 @@ class PlaybackService : MediaSessionService() {
         PlaybackException.ERROR_CODE_PARSING_CONTAINER_MALFORMED,
         PlaybackException.ERROR_CODE_PARSING_MANIFEST_MALFORMED,
         -> "Audio file could not be read"
+        PlaybackException.ERROR_CODE_IO_BAD_HTTP_STATUS -> "Audio stream was refused"
         else -> "Playback failed"
     }
 
@@ -413,6 +524,7 @@ class PlaybackService : MediaSessionService() {
 
     companion object {
         const val ACTION_START_TEST_QUEUE = "dev.ytmrs.ytm_android.action.START_TEST_QUEUE"
+        const val ACTION_PLAY_QUEUE = "dev.ytmrs.ytm_android.action.PLAY_QUEUE"
         const val ACTION_PLAY = "dev.ytmrs.ytm_android.action.PLAY"
         const val ACTION_PAUSE = "dev.ytmrs.ytm_android.action.PAUSE"
         const val ACTION_SEEK = "dev.ytmrs.ytm_android.action.SEEK"
@@ -420,10 +532,15 @@ class PlaybackService : MediaSessionService() {
         const val ACTION_PREVIOUS = "dev.ytmrs.ytm_android.action.PREVIOUS"
         const val ACTION_STOP = "dev.ytmrs.ytm_android.action.STOP"
         const val EXTRA_POSITION_MS = "position_ms"
+        const val EXTRA_QUEUE_JSON = "queue_json"
 
         private const val SESSION_ID = "ytm_android_playback_poc"
         private const val POSITION_INTERVAL_MS = 500L
         private const val TEST_TONE_DURATION_MS = 12_000L
+
+        // visionOS client user agent from upstream ytm-rs; used for stream fetches.
+        private const val STREAM_USER_AGENT =
+            "Mozilla/5.0 (Macintosh; Intel Mac OS X 15_7_3) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/26.0 Safari/605.1.15"
 
         @Volatile
         var isRunning: Boolean = false

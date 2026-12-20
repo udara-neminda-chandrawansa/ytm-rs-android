@@ -1,16 +1,18 @@
 //! `ytm-rs-android`: a native Android music client built with Frust.
 //!
-//! This milestone wires anonymous catalog search and the Media3/MediaSession
-//! playback proof of concept into the Material 3 shell: four destinations
-//! behind a bottom navigation bar, a working light/dark theme toggle, an
-//! off-thread search flow with explicit loading, empty, error and ready states,
-//! and a Home playback card backed by the Android media service. Account
-//! features and the ytm-rs stream adapter are not implemented yet.
+//! This milestone wires anonymous catalog search and anonymous track playback
+//! into the Material 3 shell: four destinations behind a bottom navigation
+//! bar, a working light/dark theme toggle, an off-thread search flow with
+//! explicit loading, empty, error and ready states, an off-thread stream
+//! resolver, and Media3/MediaSession playback owned by the Android media
+//! service. Account features, playlists/queues beyond the tapped track, and
+//! signed-in Premium paths are not implemented yet.
 //!
 //! The initial theme is pinned in the `setup` block below so the first frame
 //! matches `AppState::dark_mode` instead of inheriting the platform's dark
 //! mode until the first toggle.
 
+mod api;
 mod app;
 mod playback;
 mod screens;
@@ -29,9 +31,13 @@ impl Component for YtmAndroidApp {
     type State = AppState;
 
     fn init(&self) -> AppState {
+        let api = api::ApiProvider::production();
+        let playback = playback::PlaybackSession::start();
+        let resolver = playback::PlaybackResolver::start(api.clone(), playback.command_sender());
         AppState {
-            search: Some(search::SearchSession::start()),
-            playback: Some(playback::PlaybackSession::start()),
+            search: Some(search::SearchSession::start_with_provider(api)),
+            playback: Some(playback),
+            resolver: Some(resolver),
             ..AppState::default()
         }
     }

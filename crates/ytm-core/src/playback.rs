@@ -5,9 +5,13 @@
 //! module only describes the snapshot the UI renders and the typed commands it
 //! sends; it has no Android, Media3, or audio-crate dependency.
 
+use std::fmt;
+
 use serde::{Deserialize, Serialize};
 
 use crate::CoreError;
+use crate::model::Track;
+use crate::stream::AudioStream;
 
 /// One item in the current queue, with display metadata only.
 #[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
@@ -20,6 +24,74 @@ pub struct PlaybackItem {
     pub album: Option<String>,
     #[serde(default)]
     pub duration_ms: Option<u64>,
+}
+
+/// One resolved track sent to the authoritative platform playback service.
+///
+/// This is command input only: it carries the stream URL, so it is never
+/// logged, never included in snapshots, and `Debug` redacts the URL.
+#[derive(Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct PlaybackSource {
+    pub id: String,
+    pub title: String,
+    #[serde(default)]
+    pub artist: String,
+    #[serde(default)]
+    pub album: Option<String>,
+    #[serde(default)]
+    pub duration_ms: Option<u64>,
+    pub url: String,
+    #[serde(default)]
+    pub mime_type: Option<String>,
+    #[serde(default)]
+    pub user_agent: Option<String>,
+}
+
+impl fmt::Debug for PlaybackSource {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_struct("PlaybackSource")
+            .field("id", &self.id)
+            .field("title", &self.title)
+            .field("artist", &self.artist)
+            .field("album", &self.album)
+            .field("duration_ms", &self.duration_ms)
+            .field("url", &"<redacted>")
+            .field("mime_type", &self.mime_type)
+            .field("user_agent", &self.user_agent)
+            .finish()
+    }
+}
+
+impl PlaybackSource {
+    /// Combine a search-result track's display metadata with its resolved stream.
+    pub fn from_track(track: &Track, stream: AudioStream) -> Self {
+        Self {
+            id: track.id.clone(),
+            title: track.title.clone(),
+            artist: track.artist_line(),
+            album: track
+                .album
+                .as_ref()
+                .map(|album| album.name.clone())
+                .filter(|album| !album.is_empty()),
+            duration_ms: stream
+                .duration_ms
+                .filter(|duration| *duration > 0)
+                .or_else(|| track.duration.map(|seconds| u64::from(seconds) * 1_000)),
+            url: stream.url,
+            mime_type: Some(stream.mime_type),
+            user_agent: (!stream.user_agent.is_empty()).then_some(stream.user_agent),
+        }
+    }
+}
+
+/// Encode a resolved play queue for the platform adapter's JSON bridge.
+///
+/// The encoded string contains stream URLs: callers must pass it straight to
+/// the platform bridge and never log or persist it.
+pub fn encode_play_queue(items: &[PlaybackSource]) -> Result<String, CoreError> {
+    serde_json::to_string(items)
+        .map_err(|_| CoreError::Internal("could not encode playback queue".into()))
 }
 
 /// Coarse playback lifecycle, independent of any platform player state enum.
@@ -84,6 +156,14 @@ pub struct PlaybackSnapshot {
     pub audio_route: Option<String>,
 }
 
+impl fmt::Display for PlaybackError {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.write_str(&self.message)
+    }
+}
+
+impl std::error::Error for PlaybackError {}
+
 impl Default for PlaybackSnapshot {
     fn default() -> Self {
         Self {
@@ -122,10 +202,12 @@ impl PlaybackSnapshot {
 }
 
 /// Commands the UI sends to the authoritative platform playback service.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Debug, PartialEq, Eq)]
 pub enum PlaybackCommand {
     /// Load the bundled synthesized test queue and start playing it.
     StartTestQueue,
+    /// Replace the queue with resolved tracks and start playing the first one.
+    PlayQueue(Vec<PlaybackSource>),
     Play,
     Pause,
     SeekTo(u64),
@@ -137,7 +219,8 @@ pub enum PlaybackCommand {
 #[cfg(test)]
 mod tests {
     use super::{
-        PlaybackCommand, PlaybackError, PlaybackItem, PlaybackSnapshot, PlaybackStatus, RepeatMode,
+        PlaybackCommand, PlaybackError, PlaybackItem, PlaybackSnapshot, PlaybackSource,
+        PlaybackStatus, RepeatMode, encode_play_queue,
     };
 
     #[test]
@@ -224,5 +307,24 @@ mod tests {
             PlaybackCommand::SeekTo(1_000),
             PlaybackCommand::SeekTo(1_000)
         );
+    }
+
+    #[test]
+    fn play_queue_encoding_redacts_debug_but_keeps_bridge_payload() {
+        let source = PlaybackSource {
+            id: "video-id".to_string(),
+            title: "Song".to_string(),
+            artist: "Artist".to_string(),
+            album: Some("Album".to_string()),
+            duration_ms: Some(180_000),
+            url: "https://stream.example/secret".to_string(),
+            mime_type: Some("audio/webm".to_string()),
+            user_agent: Some("test-agent".to_string()),
+        };
+        assert!(!format!("{source:?}").contains("stream.example"));
+        let encoded = encode_play_queue(&[source]).expect("encode queue");
+        assert!(encoded.contains("https://stream.example/secret"));
+        assert!(encoded.contains("\"mime_type\":\"audio/webm\""));
+        assert!(encoded.contains("\"user_agent\":\"test-agent\""));
     }
 }

@@ -94,9 +94,9 @@ fn playback_card(snapshot: PlaybackSnapshot) -> impl View<AppState> {
     let mut content = column::<AppState>()
         .cross_axis(CrossAxisAlignment::Stretch)
         .gap(10.0)
-        .child(text("Playback proof of concept").size(20.0))
+        .child(text("Playback").size(20.0))
         .child(
-            text("Plays two bundled, synthesized test tones through Android Media3/MediaSession. Background playback, lock-screen controls and audio focus are owned by the Android media service.")
+            text("Plays songs resolved from Search and bundled synthesized test tones through Android Media3/MediaSession. Background playback, lock-screen controls and audio focus are owned by the Android media service.")
                 .size(14.0),
         )
         .child(text(format!("Status: {status}")).size(16.0));

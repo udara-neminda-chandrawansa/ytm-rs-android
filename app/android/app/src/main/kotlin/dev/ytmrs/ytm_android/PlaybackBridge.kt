@@ -3,10 +3,10 @@ package dev.ytmrs.ytm_android
 import android.content.Context
 import android.content.Intent
 import android.util.Log
+import org.json.JSONArray
 
 /**
- * Thin, non-blocking Rust -> Kotlin command bridge for the playback proof of
- * concept.
+ * Thin, non-blocking Rust -> Kotlin command bridge.
  *
  * Every command posts an explicit [Intent] to [PlaybackService]; the service
  * owns the ExoPlayer and MediaSession, so commands coming from the Rust UI and
@@ -14,8 +14,8 @@ import android.util.Log
  * same authoritative player. Commands return immediately and state changes are
  * reported back to Rust through [nativeOnState] with a JSON snapshot.
  *
- * This class deliberately exposes no stream URL or credential; the proof of
- * concept only plays bundled synthesized test tones.
+ * Resolved stream URLs are passed only inside [playQueue]'s command payload
+ * and are never logged.
  */
 object PlaybackBridge {
     private const val TAG = "YtmPlaybackBridge"
@@ -26,8 +26,11 @@ object PlaybackBridge {
     /** The host context could not start the service (for example, a platform restriction). */
     const val ERROR_START_FAILED = -1
 
-    /** The service is not running; only [startTestQueue] may start it. */
+    /** The service is not running; only [startTestQueue] or [playQueue] may start it. */
     const val ERROR_NOT_RUNNING = -2
+
+    /** The queue payload was empty or malformed. */
+    const val ERROR_INVALID_QUEUE = -3
 
     /** Kotlin -> Rust snapshot callback, implemented by the Rust JNI export. */
     @JvmStatic
@@ -36,6 +39,24 @@ object PlaybackBridge {
     @JvmStatic
     fun startTestQueue(context: Context): Int =
         send(context, PlaybackService.ACTION_START_TEST_QUEUE, startService = true)
+
+    @JvmStatic
+    fun playQueue(context: Context, itemsJson: String): Int {
+        val count = try {
+            JSONArray(itemsJson).length()
+        } catch (error: Exception) {
+            0
+        }
+        if (count <= 0) {
+            return ERROR_INVALID_QUEUE
+        }
+        return send(
+            context,
+            PlaybackService.ACTION_PLAY_QUEUE,
+            startService = true,
+            queueJson = itemsJson,
+        )
+    }
 
     @JvmStatic
     fun play(context: Context): Int =
@@ -75,6 +96,7 @@ object PlaybackBridge {
         action: String,
         startService: Boolean,
         positionMs: Long = 0L,
+        queueJson: String? = null,
     ): Int {
         if (!startService && !PlaybackService.isRunning) {
             return ERROR_NOT_RUNNING
@@ -83,6 +105,9 @@ object PlaybackBridge {
             val intent = Intent(context, PlaybackService::class.java).setAction(action)
             if (action == PlaybackService.ACTION_SEEK) {
                 intent.putExtra(PlaybackService.EXTRA_POSITION_MS, positionMs)
+            }
+            if (action == PlaybackService.ACTION_PLAY_QUEUE && queueJson != null) {
+                intent.putExtra(PlaybackService.EXTRA_QUEUE_JSON, queueJson)
             }
             // The UI is in the foreground when it issues commands; Media3 promotes
             // the service to a mediaPlayback foreground service once playback starts.

@@ -7,13 +7,19 @@
 //! desktop previews and headless tests never pretend playback works.
 
 use std::cell::RefCell;
+use std::fmt;
 use std::sync::{Arc, Mutex, OnceLock, PoisonError};
 
-use frust::{Get, GetUntracked, RwSignal, Set};
-use ytm_core::{PlaybackCommand, PlaybackError, PlaybackSnapshot, PlaybackStatus};
+use frust::{AsyncValue, Get, GetUntracked, RwSignal, Set, UseTask, use_task};
+use ytm_core::{
+    CoreError, PlaybackCommand, PlaybackError, PlaybackSnapshot, PlaybackSource, PlaybackStatus,
+    Track, resolve_audio_stream,
+};
+
+use crate::api::ApiProvider;
 
 /// Platform adapter that executes playback commands.
-pub trait PlaybackBackend {
+pub trait PlaybackBackend: Send + Sync {
     /// Send one typed command; the authoritative state arrives asynchronously
     /// through snapshot callbacks.
     fn send(&self, command: PlaybackCommand) -> Result<(), PlaybackError>;
@@ -60,10 +66,37 @@ pub fn update_from_service(snapshot: PlaybackSnapshot) {
     });
 }
 
+/// Cloneable sender to the authoritative playback service that also records
+/// command-send failures in the shared snapshot signal.
+#[derive(Clone)]
+pub(crate) struct CommandSender {
+    signal: RwSignal<PlaybackSnapshot>,
+    backend: Arc<dyn PlaybackBackend>,
+}
+
+impl CommandSender {
+    pub(crate) fn send(&self, command: PlaybackCommand) -> Result<(), PlaybackError> {
+        self.backend.send(command)
+    }
+
+    pub(crate) fn command(&self, command: PlaybackCommand) {
+        if let Err(error) = self.send(command) {
+            self.report_error(error);
+        }
+    }
+
+    fn report_error(&self, error: PlaybackError) {
+        let mut snapshot = self.signal.get_untracked();
+        snapshot.status = PlaybackStatus::Error;
+        snapshot.error = Some(error);
+        self.signal.set(snapshot);
+    }
+}
+
 /// Owns the UI-facing playback snapshot signal and command backend.
 pub struct PlaybackSession {
     signal: RwSignal<PlaybackSnapshot>,
-    backend: Arc<dyn PlaybackBackend>,
+    sender: CommandSender,
 }
 
 impl PlaybackSession {
@@ -76,7 +109,10 @@ impl PlaybackSession {
     pub fn start_with(backend: Arc<dyn PlaybackBackend>, initial: PlaybackSnapshot) -> Self {
         let signal = RwSignal::new(initial);
         UI_SIGNAL.with(|slot| *slot.borrow_mut() = Some(signal));
-        Self { signal, backend }
+        Self {
+            signal,
+            sender: CommandSender { signal, backend },
+        }
     }
 
     /// Read the current snapshot reactively from `build`.
@@ -86,16 +122,107 @@ impl PlaybackSession {
 
     /// Send a typed command to the authoritative service.
     pub fn command(&self, command: PlaybackCommand) {
-        if let Err(error) = self.backend.send(command) {
-            self.report_command_error(error);
-        }
+        self.sender.command(command);
     }
 
-    fn report_command_error(&self, error: PlaybackError) {
-        let mut snapshot = self.signal.get_untracked();
-        snapshot.status = PlaybackStatus::Error;
-        snapshot.error = Some(error);
-        self.signal.set(snapshot);
+    /// Cloneable sender for the stream-resolution task.
+    pub(crate) fn command_sender(&self) -> CommandSender {
+        self.sender.clone()
+    }
+}
+
+/// Result of resolving one search-result track for playback.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct ResolvedTrack {
+    pub id: String,
+    pub title: String,
+}
+
+/// Failure while resolving a track or handing it to the playback service.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum ResolveError {
+    Core(CoreError),
+    Playback(PlaybackError),
+}
+
+impl fmt::Display for ResolveError {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            ResolveError::Core(err) => write!(f, "{err}"),
+            ResolveError::Playback(err) => write!(f, "{}", err.message),
+        }
+    }
+}
+
+impl std::error::Error for ResolveError {}
+
+impl From<CoreError> for ResolveError {
+    fn from(err: CoreError) -> Self {
+        Self::Core(err)
+    }
+}
+
+impl From<PlaybackError> for ResolveError {
+    fn from(err: PlaybackError) -> Self {
+        Self::Playback(err)
+    }
+}
+
+/// Off-thread task that resolves a tapped search-result track's stream and
+/// sends it to the authoritative playback service.
+pub struct PlaybackResolver {
+    request: RwSignal<Option<Track>>,
+    task: UseTask<Option<ResolvedTrack>>,
+}
+
+impl PlaybackResolver {
+    pub(crate) fn start(api: ApiProvider, commands: CommandSender) -> Self {
+        let request = RwSignal::new(None::<Track>);
+        let request_for_task = request;
+        let task = use_task(move || {
+            let track = request_for_task.get_untracked();
+            let api = api.clone();
+            let commands = commands.clone();
+            async move {
+                let Some(track) = track else {
+                    return Ok::<Option<ResolvedTrack>, ResolveError>(None);
+                };
+                let api = api.get()?;
+                let stream = resolve_audio_stream(&api, &track.id).await?;
+                let source = PlaybackSource::from_track(&track, stream);
+                let resolved = ResolvedTrack {
+                    id: track.id.clone(),
+                    title: track.title.clone(),
+                };
+                commands.send(PlaybackCommand::PlayQueue(vec![source]))?;
+                Ok(Some(resolved))
+            }
+        });
+        Self { request, task }
+    }
+
+    /// Current resolution state, read reactively from `build`.
+    pub fn state(&self) -> AsyncValue<Option<ResolvedTrack>> {
+        self.task.signal().get()
+    }
+
+    /// The track most recently requested (shown while resolving/on retry).
+    pub fn current_track(&self) -> Option<Track> {
+        self.request.get()
+    }
+
+    /// Resolve `track` and send it to the playback service. A newer call
+    /// cancels the in-flight resolution.
+    pub fn play(&self, track: Track) {
+        self.request.set(Some(track));
+        self.task.restart();
+    }
+
+    /// Retry the most recently requested track after an error.
+    pub fn retry(&self) {
+        if self.request.get_untracked().is_some() {
+            self.task.restart();
+        }
     }
 }
 
@@ -145,13 +272,14 @@ mod android {
     use jni::objects::{JClass, JObject, JString, JValue};
     use jni::refs::Global;
     use jni::{EnvUnowned, jni_sig, jni_str};
-    use ytm_core::{PlaybackCommand, PlaybackError, PlaybackSnapshot};
+    use ytm_core::{PlaybackCommand, PlaybackError, PlaybackSnapshot, encode_play_queue};
 
     use super::{PlaybackBackend, update_from_service};
 
     const HOST_CLASS_BINARY: &str = "dev.ytmrs.ytm_android.PlaybackBridge";
     const OK: i32 = 0;
     const ERROR_NOT_RUNNING: i32 = -2;
+    const ERROR_INVALID_QUEUE: i32 = -3;
 
     static HOST_CLASS: OnceLock<Global<JClass<'static>>> = OnceLock::new();
 
@@ -159,10 +287,19 @@ mod android {
 
     impl PlaybackBackend for AndroidPlaybackBackend {
         fn send(&self, command: PlaybackCommand) -> Result<(), PlaybackError> {
+            let queue_json = match &command {
+                PlaybackCommand::PlayQueue(items) => {
+                    Some(encode_play_queue(items).map_err(|_| PlaybackError {
+                        message: "Playback queue could not be prepared".to_string(),
+                        retryable: false,
+                    })?)
+                }
+                _ => None,
+            };
             let code = with_host(|env, class, context| {
                 run_jni(env, "PlaybackBridge", |env| {
                     let context_arg = JValue::Object(context);
-                    match command {
+                    match &command {
                         PlaybackCommand::StartTestQueue => env
                             .call_static_method(
                                 class,
@@ -171,6 +308,16 @@ mod android {
                                 &[context_arg],
                             )?
                             .i(),
+                        PlaybackCommand::PlayQueue(_) => {
+                            let payload = env.new_string(queue_json.as_deref().unwrap_or("[]"))?;
+                            env.call_static_method(
+                                class,
+                                jni_str!("playQueue"),
+                                jni_sig!("(Landroid/content/Context;Ljava/lang/String;)I"),
+                                &[context_arg, JValue::Object(&payload)],
+                            )?
+                            .i()
+                        }
                         PlaybackCommand::Play => env
                             .call_static_method(
                                 class,
@@ -188,7 +335,7 @@ mod android {
                             )?
                             .i(),
                         PlaybackCommand::SeekTo(position_ms) => {
-                            let position = i64::try_from(position_ms).unwrap_or(i64::MAX);
+                            let position = i64::try_from(*position_ms).unwrap_or(i64::MAX);
                             env.call_static_method(
                                 class,
                                 jni_str!("seekTo"),
@@ -229,10 +376,10 @@ mod android {
                 Ok(())
             } else {
                 Err(PlaybackError {
-                    message: if code == ERROR_NOT_RUNNING {
-                        "Playback is not running".to_string()
-                    } else {
-                        "Playback command could not be sent".to_string()
+                    message: match code {
+                        ERROR_NOT_RUNNING => "Playback is not running".to_string(),
+                        ERROR_INVALID_QUEUE => "Playback queue was rejected".to_string(),
+                        _ => "Playback command could not be sent".to_string(),
                     },
                     retryable: false,
                 })

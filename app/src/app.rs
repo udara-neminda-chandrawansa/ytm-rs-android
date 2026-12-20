@@ -54,6 +54,8 @@ pub struct AppState {
     /// Playback session started by the root component's `init`; owns the
     /// reactive snapshot fed by the Android media service.
     pub(crate) playback: Option<crate::playback::PlaybackSession>,
+    /// Off-thread stream resolution task started by the root component's `init`.
+    pub(crate) resolver: Option<crate::playback::PlaybackResolver>,
 }
 
 impl Default for AppState {
@@ -64,6 +66,7 @@ impl Default for AppState {
             dark_mode: DEFAULT_DARK_MODE,
             search: None,
             playback: None,
+            resolver: None,
         }
     }
 }

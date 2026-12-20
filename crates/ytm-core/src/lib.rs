@@ -15,6 +15,7 @@ mod model;
 mod playback;
 mod search;
 mod store;
+mod stream;
 mod transport;
 
 pub use error::CoreError;
@@ -24,10 +25,12 @@ pub use model::{
     quick_picks, sized, sized_for, square_crop_px, ytimg_max,
 };
 pub use playback::{
-    PlaybackCommand, PlaybackError, PlaybackItem, PlaybackSnapshot, PlaybackStatus, RepeatMode,
+    PlaybackCommand, PlaybackError, PlaybackItem, PlaybackSnapshot, PlaybackSource, PlaybackStatus,
+    RepeatMode, encode_play_queue,
 };
 pub use search::{
     Filter, SearchLead, SearchPage, Spelling, search_lead, search_more, search_songs_page,
 };
 pub use store::{FileStore, MemoryStore, StateStore};
+pub use stream::{AudioStream, HLS_MIME_TYPE, IOS_PRODUCER_UA, VISIONOS_UA, resolve_audio_stream};
 pub use transport::{Api, BoxFuture, HttpResponse, HttpTransport, ReqwestTransport};
