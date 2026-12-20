@@ -250,7 +250,50 @@ Device: `HA1NT3H4` (Lenovo `TB125FU`, Android 13 / SDK 33, arm64-v8a,
 - Not run: release build/signing, accessibility audit, large-font overflow,
   artwork/images, nested-screen back, emulator run.
 
-### 6. Earlier checks
+### 6. Playback proof of concept — debug APK (2026-12-20)
+
+Code: platform-neutral playback model in `ytm-core`; Frust `PlaybackSession`
+and JNI bridge in `app/src/playback.rs`; Kotlin Media3 `PlaybackService` +
+`PlaybackBridge`; Home playback card; bundled synthesized test tones; Media3
+1.11.0 dependencies; foreground/notification/wake permissions and Android 13
+notification-permission request.
+
+```bash
+cd /home/unc/frust
+cargo fmt --all -- --check
+cargo clippy --locked --workspace --all-targets -- -D warnings
+cargo test --locked --workspace
+
+source scripts/android-env.sh
+cargo ndk -t arm64-v8a --platform 29 clippy --locked --workspace --all-targets -- -D warnings
+
+cd app
+source ../scripts/android-env.sh
+frust build apk --debug --target-platform android-arm64
+
+cd /home/unc/frust
+adb -s HA1NT3H4 install -r app/build/android/app/outputs/apk/debug/app-debug.apk
+```
+
+- Results: fmt **pass**; host clippy **pass**, 0 warnings; tests **pass**
+  (ytm-core 34 unit + 8 integration, ytm_android 18 unit, 0 failed); NDK
+  clippy **pass**, 0 warnings.
+- Gradle: **BUILD SUCCESSFUL in 36s** (67 tasks: 5 executed, 62 up-to-date).
+- Artifact: `app/build/android/app/outputs/apk/debug/app-debug.apk` —
+  45,352,373 bytes, SHA-256
+  `33846c77daaa244e698e0b4e784dfd99934ce41f3ac26f2ceda808f2d9d4bacd`.
+- Contents: `lib/arm64-v8a/libytm_android.so` 22,111,224 bytes, `classes.dex`
+  10,906,836 bytes, `AndroidManifest.xml` 7,876 bytes, and
+  `assets/test_tone_{a,b}.wav` 529,244 bytes each.
+- `adb install -r`: `Success`; device verification recorded in `STATUS.md`
+  (foreground/background playback, lock-screen controls, media keys, audio
+  focus loss, rotation/navigation, clean stop, log hygiene). Hardware gaps:
+  headset unplug/noisy broadcast and physical headset/Bluetooth buttons not
+  exercised.
+- The ~17.4 MB gap before `AndroidManifest.xml` is unchanged; the APK grew from
+  45.15 MB to 45.35 MB for Media3 + assets + Kotlin service code.
+
+### 7. Earlier checks
 
 | Check | Result |
 |---|---|

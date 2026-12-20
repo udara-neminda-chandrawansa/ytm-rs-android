@@ -1,9 +1,11 @@
 //! `ytm-rs-android`: a native Android music client built with Frust.
 //!
-//! This milestone wires anonymous catalog search into the Material 3 shell:
-//! four destinations behind a bottom navigation bar, a working light/dark
-//! theme toggle, and an off-thread search flow with explicit loading, empty,
-//! error and ready states. Playback and account features are not implemented yet.
+//! This milestone wires anonymous catalog search and the Media3/MediaSession
+//! playback proof of concept into the Material 3 shell: four destinations
+//! behind a bottom navigation bar, a working light/dark theme toggle, an
+//! off-thread search flow with explicit loading, empty, error and ready states,
+//! and a Home playback card backed by the Android media service. Account
+//! features and the ytm-rs stream adapter are not implemented yet.
 //!
 //! The initial theme is pinned in the `setup` block below so the first frame
 //! matches `AppState::dark_mode` instead of inheriting the platform's dark

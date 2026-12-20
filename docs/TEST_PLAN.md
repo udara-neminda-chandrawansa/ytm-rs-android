@@ -1,14 +1,20 @@
 # Test plan
 
-Status: draft. Host tests and the first physical-device maturity-gate run
-executed on 2026-12-20; results are recorded in `STATUS.md` and below. Items
-not yet run are marked pending.
+Status: draft. Host tests, the first physical-device maturity-gate run, and the
+playback proof-of-concept device check executed on 2026-12-20; results are
+recorded in `STATUS.md` and below. Items not yet run are marked pending.
 
 ## Rust
 
 - Unit tests for extracted models, parsers, queue logic, and transformations.
 - Fixture-based network tests: no ordinary unit test calls live YouTube endpoints.
 - Error-path tests: malformed JSON, missing fields, expired URLs, cancellation.
+- Playback model tests in `ytm-core`: snapshot JSON round-trip, optional fields,
+  malformed JSON, error retryability, and typed command values.
+- Playback UI/bridge host tests in `app`: command forwarding, backend failure →
+  retryable error snapshot, service snapshot updates the reactive signal, and
+  the headless `Tester` Home playback card (initial Idle, Play test audio
+  command, snapshot rendering of title/time/route/Pause button).
 - Gates: `cargo fmt --all -- --check`, `cargo clippy --locked --workspace --all-targets -- -D warnings`,
   `cargo test --locked --workspace`.
 - Android target check with the pinned toolchain and ABI(s):
@@ -35,13 +41,28 @@ Run on emulator and, when available, a physical device:
 
 ## Android integration
 
-- MediaSession + notification controls (play/pause/next/previous).
-- Lock-screen metadata and controls.
-- Audio focus loss/regain; headphone unplug; Bluetooth controls.
-- Network loss and recovery during playback.
-- Token persistence and sign-out.
-- Rotation/window sizes, font scale, dark/light theme.
-- App upgrade preserving user data.
+Playback proof-of-concept run on physical `HA1NT3H4` (Lenovo `TB125FU`, Android
+13 / SDK 33) on 2026-12-20 using the two original synthesized WAV assets
+(`NOTICE.md`); no ytm-rs stream URL was involved.
+
+| Check | Result |
+|---|---|
+| Foreground media service + notification | **pass** — Media3 `MediaSessionService` starts foreground (`isForeground=true`, notification id 1001), with `POST_NOTIFICATIONS` requested on Android 13+ |
+| MediaSession metadata + controls | **pass** — `dumpsys media_session` reports title/artist/album, playing/paused states, position, buffered position, queue size; `cmd media_session dispatch` play/pause/next/previous drove the session |
+| Lock-screen metadata + controls | **pass** — screen lock shows media card with title/artist and Previous/Next/Pause-Play; playback advanced while locked; tapping Pause/Play/Next changed session state |
+| Background playback | **pass** — `KEYCODE_HOME` leaves foreground service playing; position extrapolated/advanced continuously; activity resume reflects live state |
+| UI controls | **pass** — Play test audio, Play/Pause, Previous/Next, Back/Forward 5 s, and Stop all drove the service; UI showed status, title/metadata, position/duration, buffered, queue index/repeat/shuffle, and `Audio output: Speaker` |
+| Audio focus loss | **pass** — starting another media app's local audio (Google Files audio preview) moved focus to it; our ExoPlayer paused mid-track (state=2 at 6.794 s); after returning, UI showed Paused at 0:06/0:12 and Play resumed from that position |
+| Noisy unplug | **not exercised** — ExoPlayer configured with `setHandleAudioBecomingNoisy(true)`; no wired headset attached, and shell `am broadcast` of `AUDIO_BECOMING_NOISY` is denied by Android (`SecurityException`) |
+| Headset/Bluetooth controls | **partial** — media-key dispatch via `cmd media_session dispatch` passed; no physical headset or Bluetooth audio device connected for hardware-button test |
+| Audio route changes | **partial** — current output reported as `Speaker`; `AudioDeviceCallback` registered, but no second output device to switch to |
+| Activity recreation/navigation/rotation | **pass** — tab switch, portrait ↔ landscape rotation, and background/resume during playback kept playback running and the UI snapshot live |
+| Clean stop | **pass** — Stop released MediaSession/ExoPlayer, removed foreground notification and service, and UI returned to Idle |
+| Error + retryability | **partial** — model/mapping and UI error snapshot covered by host tests; runtime error path not forced on device |
+| Log hygiene | **pass** — no `YtmPlaybackBridge`/snapshot errors, `FATAL EXCEPTION`, panic, or credential/stream URL log strings observed |
+| Network loss/recovery during playback | **pending** — POC plays bundled assets only |
+| Token persistence/sign-out | **pending** — account flow not implemented |
+| App upgrade preserving user data | **pending** — no persistent user data yet |
 
 ## UI acceptance
 

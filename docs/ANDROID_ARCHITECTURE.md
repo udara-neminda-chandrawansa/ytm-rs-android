@@ -1,8 +1,9 @@
 # Android architecture (proposal)
 
-Status: Phase 0 proposal, revised 2026-12-20 after the Frust Android shell and
-anonymous-search flow passed the first physical-device gate. Playback and the
-Media3/MediaSession adapter are not implemented or proven on a device yet.
+Status: Phase 0 proposal, revised 2026-12-20 after the Frust Android shell,
+anonymous-search flow, and Media3/MediaSession playback proof of concept passed
+device checks. The proof of concept plays bundled synthesized tones; the
+ytm-rs stream adapter is not connected yet.
 
 ## Repository layout (as of 2026-12-20)
 
@@ -22,10 +23,19 @@ The repository is now a Cargo workspace (D-008):
   the core over an app-private `FileStore`
   (`frust::paths::data_dir()/ytm-android/web-state.json`, falling back to
   `MemoryStore`); `app/src/screens/search.rs` renders explicit states and rows;
+  `app/src/playback.rs` owns the UI-facing `PlaybackSession`, process-cached
+  snapshot, and the JNI command/callback bridge; `app/src/screens/home.rs`
+  renders the playback proof-of-concept card;
 - `crates/ytm-core`: UI-free portable core extracted from upstream `ytm-rs`
   (models, locale, typed `CoreError`, injectable transport/store, anonymous
-  search). It has no `egui`, `rodio`, `wry`, `tao`, `keyring`, or desktop
-  integration dependencies.
+  search, and the platform-neutral playback snapshot/command model in
+  `src/playback.rs`). It has no `egui`, `rodio`, `wry`, `tao`, `keyring`,
+  Media3, or desktop integration dependencies;
+- `app/android/app/src/main/kotlin/dev/ytmrs/ytm_android/PlaybackService.kt`:
+  authoritative Media3 `MediaSessionService` + ExoPlayer owner;
+  `PlaybackBridge.kt`: static JNI command bridge and `nativeOnState` callback;
+- `scripts/gen-playback-test-tones.py`: generates the two original synthesized
+  WAV assets in `app/android/app/src/main/assets/`.
 
 Run Cargo/Gradle from `app/` for Frust APK commands (its `.cargo/config.toml` is
 read relative to the working directory); run workspace checks from the root.
@@ -120,27 +130,58 @@ are not polled per frame.
 
 ## Playback contract
 
-Platform-neutral types:
+Platform-neutral types (implemented in `crates/ytm-core/src/playback.rs`):
 
 ```rust
-pub struct PlaybackState {
-    pub item: Option<QueueItem>,
-    pub status: PlaybackStatus,      // Idle/Buffering/Playing/Paused/Ended/Error
-    pub position: Duration,
-    pub duration: Option<Duration>,
-    pub buffered: Option<Duration>,
-    pub repeat: RepeatMode,
+pub struct PlaybackSnapshot {
+    pub status: PlaybackStatus,      // Idle/Loading/Playing/Paused/Buffering/Ended/Error
+    pub current: Option<PlaybackItem>,
+    pub position_ms: u64,
+    pub duration_ms: Option<u64>,
+    pub buffered_ms: Option<u64>,
+    pub queue: Vec<PlaybackItem>,
+    pub current_index: Option<usize>,
+    pub repeat: RepeatMode,          // Off/One/All
     pub shuffle: bool,
-    pub error: Option<PlaybackError>,
+    pub error: Option<PlaybackError>, // user-safe message + retryable flag
+    pub audio_route: Option<String>, // current output device label
 }
 ```
 
+`PlaybackItem` carries id, title, artist, optional album, and optional
+duration; `PlaybackCommand` carries `StartTestQueue`, `Play`, `Pause`,
+`SeekTo(u64)`, `Next`, `Previous`, and `Stop`.
+
 - Android adapter translates commands to Media3 `Player` calls on the service.
-- MediaSession metadata: title, artist, album, artwork URI, duration.
+- MediaSession metadata: title, artist, album, duration (artwork URI comes with
+  the ytm-rs stream adapter).
 - Audio focus, noisy-device (`ACTION_AUDIO_BECOMING_NOISY`), headset/Bluetooth
   buttons, and task removal are handled by the service, not the UI.
 - Stream URLs are resolved just-in-time, never logged, and re-resolved on expiry.
 - The service persists queue/position; the UI restores from the service snapshot.
+
+### Playback proof of concept (2026-12-20)
+
+- `PlaybackService : MediaSessionService` owns one ExoPlayer configured with
+  `USAGE_MEDIA`/`AUDIO_CONTENT_TYPE_MUSIC`, `handleAudioFocus=true`,
+  `setHandleAudioBecomingNoisy(true)`, and `WAKE_MODE_LOCAL`; it builds a
+  MediaSession, registers it with `addSession`, and handles explicit intents
+  for start/play/pause/seek/next/previous/stop.
+- `PlaybackBridge` exposes static JNI methods that post those intents; Kotlin
+  reports throttled JSON snapshots back through `PlaybackBridge.nativeOnState`
+  on the Android main thread (immediately on player events and every 500 ms
+  while playing). Rust decodes them into `PlaybackSnapshot` and writes the
+  Frust `RwSignal`; there is no UI polling.
+- Manifest adds `FOREGROUND_SERVICE`, `FOREGROUND_SERVICE_MEDIA_PLAYBACK`,
+  `WAKE_LOCK`, and `POST_NOTIFICATIONS`; the service is
+  `foregroundServiceType="mediaPlayback"`. `MainActivity` requests
+  `POST_NOTIFICATIONS` on Android 13+.
+- Error mapping converts ExoPlayer error codes to user-safe messages with a
+  `retryable` flag, and `AudioDeviceCallback` reports the current output route.
+- The service is only started from the foreground UI; transport controls from
+  notification/lock screen/media buttons drive the same session.
+- The POC plays two original synthesized 12 s WAV tones bundled in assets (see
+  `NOTICE.md`); `rodio` remains desktop-only and is not used.
 
 ## Plugin candidates (source-verified in Frust 0.6.9, not device-tested)
 
@@ -207,9 +248,28 @@ mode); no emulator/system image is installed.
   alone followed platform dark mode until the first toggle.
 - Logcat: no app crash/panic and no credentials/tokens/stream URLs; non-fatal
   platform `gralloc4` warnings appeared on one frame/resume.
+- Playback POC device evidence: Home card played both synthesized tones with
+  reactive status/metadata/position/buffered/queue/route updates; Play/Pause,
+  Previous/Next, Back/Forward 5 s, and Stop worked from the UI; playback
+  continued with the activity backgrounded (`KEYCODE_HOME`, foreground service
+  `isForeground=true`) and through screen lock; lock-screen media card showed
+  title/artist and working Pause/Play/Next controls; `cmd media_session
+  dispatch` media keys drove the same session; taking audio focus with another
+  media app paused the ExoPlayer mid-track (state=Paused at 6.794 s), and the
+  UI resumed from that position after focus returned; rotation/tab navigation
+  while playing retained playback and the live snapshot; Stop removed the
+  notification, foreground service, and MediaSession and returned the UI to
+  Idle. No `YtmPlaybackBridge` or snapshot errors appeared in logcat.
+- Playback POC not exercised on hardware: wired-headset unplug/noisy broadcast
+  (the tablet had no headset attached and Android denies shell broadcasts for
+  `AUDIO_BECOMING_NOISY`), physical headset/Bluetooth transport buttons (no
+  headset or Bluetooth audio device connected), audio-route switching beyond
+  the built-in Speaker, and the runtime error/retry UI path (covered by model
+  and unit tests, not by corrupting the bundled assets on device).
 - Not yet covered: release build/signing, accessibility labels/focus/touch
   targets, large-font/narrow-phone overflow, artwork image loading, list
-  performance profiling, nested-screen back behavior, and any Media3 playback.
+  performance profiling, nested-screen back behavior, and the ytm-rs stream
+  adapter/format matrix.
 
 ## Phase 0 gate (what must be true before feature work)
 

@@ -1,8 +1,8 @@
 //! Screens of the app shell. Each screen is a plain view over [`AppState`].
 //!
 //! Search calls the anonymous catalog through [`crate::search::SearchSession`];
-//! Home and Library remain explicit empty/prompt states until their catalog
-//! slices exist.
+//! Home includes the playback proof-of-concept card backed by
+//! [`crate::playback::PlaybackSession`]; Library remains an explicit empty state.
 
 mod home;
 mod library;
