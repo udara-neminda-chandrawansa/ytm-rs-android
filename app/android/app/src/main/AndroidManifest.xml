@@ -17,7 +17,8 @@
         <activity
             android:name=".MainActivity"
             android:exported="true"
-            android:configChanges="orientation|screenSize|keyboard|keyboardHidden|navigation|uiMode|fontScale"
+            android:launchMode="singleTop"
+            android:configChanges="orientation|screenSize|screenLayout|smallestScreenSize|density|layoutDirection|keyboard|keyboardHidden|navigation|uiMode|fontScale"
             android:windowSoftInputMode="adjustResize"
             android:theme="@style/FrustAppTheme">
             <intent-filter>

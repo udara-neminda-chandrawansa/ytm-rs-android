@@ -12,7 +12,7 @@ was checked and when.
 | Working dir | `/home/unc/frust` |
 | Disk free | ~57 GB on `/` after toolchain install and first build |
 | `sudo` | unavailable (password required); toolchain installed under `$HOME/toolchains` |
-| Device | no emulator or physical device (emulator/system image deliberately not downloaded) |
+| Device | physical Lenovo Tab M10 Plus 3rd Gen `TB125FU`, serial `HA1NT3H4`, Android 13 (SDK 33), arm64-v8a, 1200x2000 @ 240 dpi; no emulator/system image |
 
 ## Installed toolchain
 
@@ -180,7 +180,77 @@ frust build apk --debug --target-platform android-arm64
 - Not installed or launched: no device/emulator attached. No runtime or live
   network claim.
 
-### 4. Earlier checks
+### 4. Device-gate fixes — debug APK (2026-12-20)
+
+Code: initial theme pinned to `AppState::dark_mode` in `app!` setup
+(`app::DEFAULT_DARK_MODE`); `MainActivity` manifest adds
+`android:launchMode="singleTop"` and
+`screenLayout|smallestScreenSize|density|layoutDirection` to
+`android:configChanges` so portrait ↔ landscape does not relaunch the activity
+and lose UI state.
+
+```bash
+cd /home/unc/frust
+cargo fmt --all -- --check
+cargo test --locked --workspace
+cargo clippy --locked --workspace --all-targets -- -D warnings
+
+source scripts/android-env.sh
+cargo ndk -t arm64-v8a --platform 29 clippy --locked --workspace --all-targets -- -D warnings
+
+cd app
+source ../scripts/android-env.sh
+frust build apk --debug --target-platform android-arm64
+
+cd /home/unc/frust
+adb -s HA1NT3H4 install -r app/build/android/app/outputs/apk/debug/app-debug.apk
+```
+
+- Results: fmt **pass**; tests **pass** (28+8 ytm-core, 11 ytm_android, 0
+  failed); host clippy **pass**, 0 warnings; NDK clippy **pass**, 0 warnings.
+- Gradle: **BUILD SUCCESSFUL**; APK `app/build/android/app/outputs/apk/debug/app-debug.apk`
+  — 45,150,649 bytes, SHA-256
+  `c9212b2630cddab4264b2899e3505b1fe2843353f5b0a89c00e896305ab7c5c1`.
+  (Theme-only intermediate build before the manifest fix:
+  `2167b5d6c11fbf544871adae1155e523b57ee0fb3a8ae670994d826bd666e192`.)
+- `adb install -r`: `Success`; cold launch via
+  `adb shell am start -W -n dev.ytmrs.ytm_android/.MainActivity`: `Status: ok`,
+  `LaunchState: COLD`, `TotalTime: 696`.
+
+### 5. Physical-device gate run (2026-12-20)
+
+Device: `HA1NT3H4` (Lenovo `TB125FU`, Android 13 / SDK 33, arm64-v8a,
+1200x2000 @ 240 dpi, system UI dark mode). Commands were run after
+`source scripts/android-env.sh`; app package/activity is
+`dev.ytmrs.ytm_android/.MainActivity`.
+
+- Theme: fresh launch renders light with `Dark theme` OFF on a system-dark
+  device; toggling ON/OFF renders coherent dark/light.
+- Input: search focus opens IME; typing updates results; back hides IME;
+  content resizes above IME. Background/resume with the field focused re-shows
+  the IME (minor observation).
+- Search/network: live anonymous searches (`blinding lights`, `daft punk`,
+  `queen`) render 20 rows each with metadata; `Load more` appended
+  `Somebody To Love`. With Wi-Fi disabled (`Active default network: none`),
+  `queen` showed `Search failed for "queen"` / `Network error: could not
+  connect to YouTube Music`; after reconnecting Wi-Fi (network 103, ping OK)
+  `Retry` recovered to `20 songs for "queen"`.
+- Lifecycle: Home → Search tab switch retains query/results; `KEYCODE_HOME`
+  then `am start -W` reports `LaunchState: HOT` with state retained. Back at
+  root moves the task to the background; relaunch brings it back `HOT` with
+  state retained.
+- Rotation: `settings put system accelerometer_rotation 0`,
+  `settings put system user_rotation 2` → 1200x2000 portrait, then
+  `cmd window user-rotation free` → 2000x1200 landscape; same pid/activity,
+  query/results retained, logcat shows only
+  `finishDrawing of orientation change` (no relaunch).
+- Logs: no `FATAL EXCEPTION`, panic, or crash; no
+  cookie/authorization/token/googlevideo/visitorData strings in app logs.
+  Non-fatal platform `gralloc4` warnings observed on one frame/resume.
+- Not run: release build/signing, accessibility audit, large-font overflow,
+  artwork/images, nested-screen back, emulator run.
+
+### 6. Earlier checks
 
 | Check | Result |
 |---|---|
@@ -229,7 +299,10 @@ cd /home/unc/frust/app
 source ../scripts/android-env.sh
 frust build apk --debug --target-platform android-arm64
 
-# Run once a physical device is attached
-adb devices
-frust run --debug -d <device-id>
+# Install/launch on the attached physical device
+cd /home/unc/frust
+source scripts/android-env.sh
+adb -s HA1NT3H4 install -r app/build/android/app/outputs/apk/debug/app-debug.apk
+adb -s HA1NT3H4 shell am force-stop dev.ytmrs.ytm_android
+adb -s HA1NT3H4 shell am start -W -n dev.ytmrs.ytm_android/.MainActivity
 ```

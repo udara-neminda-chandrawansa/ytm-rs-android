@@ -1,6 +1,6 @@
 # Status
 
-**Phase:** 1 — anonymous catalog search wired into the Frust Android UI and headlessly host-tested; debug APK builds (no device test possible)
+**Phase:** 1 — anonymous catalog search wired into the Frust Android UI, host-tested, and verified on a physical Android tablet; Frust maturity gate largely passed (remaining items noted below)
 **Updated:** 2026-12-20
 
 ## Completed
@@ -75,30 +75,87 @@
   text entry through the controlled field, result rendering and Load more.
   No test makes a live network call.
 
-### Verification — latest milestone (2026-12-20)
+### Phase 1: physical-device gate and fixes (2026-12-20)
 
-| Command | Result |
-|---|---|
-| `cargo fmt --all -- --check` (repo root) | pass |
-| `cargo test --locked --workspace` (repo root) | pass — ytm-core 28 unit + 8 integration; ytm_android 11 unit (including 3 headless `Tester` search tests); 0 failed |
-| `cargo clippy --locked --workspace --all-targets -- -D warnings` | pass — 0 warnings |
-| `source scripts/android-env.sh && cargo ndk -t arm64-v8a --platform 29 clippy --locked --workspace --all-targets -- -D warnings` | pass — 0 warnings |
-| `cd app && source ../scripts/android-env.sh && frust build apk --debug --target-platform android-arm64` | **BUILD SUCCESSFUL in 11s**; APK 45,150,649 bytes |
-| `aapt2 dump badging` / `dump permissions` on the APK | package `dev.ytmrs.ytm_android`, minSdk 29, targetSdk 36, `android.permission.INTERNET` present |
+Device: Lenovo Tab M10 Plus 3rd Gen (`TB125FU`), serial `HA1NT3H4`,
+Android 13 (SDK 33), arm64-v8a, 1200x2000 @ 240 dpi, system UI dark mode.
+No emulator/system image is installed; the physical tablet is the device gate.
 
-APK: `app/build/android/app/outputs/apk/debug/app-debug.apk` —
-`e01b8c276a47c0b5a3562e7311970da17c8771b0bdaaea8297f3dc72fa776b92`
-(45,150,649 bytes; native lib 21,918,992 bytes). **Not installed or launched**:
-no device or emulator attached. Build and headless host tests are the only
-evidence; live Android network behavior and on-device UI are unverified.
+- **Theme initial-state fix**: `frust_material::install()` followed the
+  platform dark setting until the first toggle, while `AppState::dark_mode`
+  started `false`. Added `app::DEFAULT_DARK_MODE` and called
+  `theme::apply(app::DEFAULT_DARK_MODE)` in `app!` setup so the first frame
+  matches the shell state. Verified on the system-dark tablet: fresh launch
+  renders light with `Dark theme` OFF; toggle ON renders coherent dark; toggle
+  OFF returns coherent light.
+- **Rotation relaunch fix**: with the generated manifest
+  (`orientation|screenSize|keyboard|keyboardHidden|navigation|uiMode|fontScale`),
+  rotating back from portrait to landscape produced
+  `Config changes=20000480` (`CONFIG_SCREEN_LAYOUT` plus
+  orientation/screenSize/window configuration) and Android relaunched the
+  activity (`finishDrawing of relaunch`), resetting tab/search state. Added
+  `android:launchMode="singleTop"` and
+  `screenLayout|smallestScreenSize|density|layoutDirection` to
+  `MainActivity`'s `configChanges` in
+  `app/android/app/src/main/AndroidManifest.xml`. Rebuilt/reinstalled:
+  portrait ↔ landscape now logs only `finishDrawing of orientation change`,
+  keeps the same pid/activity, and retains query/results/theme.
+- **On-device UI and lifecycle checks**:
+  - Cold launch (`am start -W`, `LaunchState: COLD`, `TotalTime: 696 ms`);
+    bottom navigation across Home/Search/Library/Settings; Home → Search
+    action.
+  - Search field focus opens the IME; typing updates the controlled field;
+    back hides the IME without leaving the app; content resizes above the IME.
+    Minor observation: resuming from background while the field remains
+    focused re-shows the IME.
+  - Tab switch (Home → Search) and background/resume (`KEYCODE_HOME`, then
+    `am start -W`, `LaunchState: HOT`, same pid) retain query/results.
+  - Back at the root moves the task to the background (launcher resumed);
+    relaunching brings the task to the front (`HOT`) with state retained.
+    No nested screens exist yet, so nested back is not applicable.
+  - Portrait rotation and back to landscape retain the same pid/activity,
+    query and results (screenshots verified).
+  - Live anonymous search on Wi-Fi: `blinding lights` → 20 rows with
+    title/artists/album/duration/plays; `daft punk` → 20 rows; `queen` → 20
+    rows. Scrolled to the bottom and tapped `Load more`; a further row
+    (`Somebody To Love`) appended without crash.
+  - Offline error/retry: with Wi-Fi disabled (`Active default network: none`)
+    searching `queen` showed `Search failed for "queen"` and
+    `Network error: could not connect to YouTube Music`; after reconnecting
+    Wi-Fi (network 103, ping OK) tapping `Retry` rendered `20 songs for
+    "queen"`.
+  - Logcat scan: no `FATAL EXCEPTION`, app panic, or crash; no
+    cookie/authorization/token/googlevideo/visitorData strings in the app
+    process log. Non-fatal platform `gralloc4`/`GraphicBufferAllocator`
+    warnings appeared on one frame/resume.
+- **Verification after fixes (2026-12-20)**:
+
+  | Command | Result |
+  |---|---|
+  | `cargo fmt --all -- --check` | pass |
+  | `cargo test --locked --workspace` | pass — ytm-core 28 unit + 8 integration; ytm_android 11 unit (including 3 headless `Tester` search tests); 0 failed |
+  | `cargo clippy --locked --workspace --all-targets -- -D warnings` | pass — 0 warnings |
+  | `source scripts/android-env.sh && cargo ndk -t arm64-v8a --platform 29 clippy --locked --workspace --all-targets -- -D warnings` | pass — 0 warnings |
+  | `cd app && source ../scripts/android-env.sh && frust build apk --debug --target-platform android-arm64` | **BUILD SUCCESSFUL**; APK 45,150,649 bytes, SHA-256 `c9212b2630cddab4264b2899e3505b1fe2843353f5b0a89c00e896305ab7c5c1` |
+  | `adb -s HA1NT3H4 install -r app/build/android/app/outputs/apk/debug/app-debug.apk` | `Success` |
+  | `adb -s HA1NT3H4 shell am start -W -n dev.ytmrs.ytm_android/.MainActivity` | `Status: ok`, `LaunchState: COLD`, `TotalTime: 696` (after install) |
+
+  APK: `app/build/android/app/outputs/apk/debug/app-debug.apk` —
+  `c9212b2630cddab4264b2899e3505b1fe2843353f5b0a89c00e896305ab7c5c1`
+  (45,150,649 bytes). The earlier theme-only build (before the manifest fix)
+  was `2167b5d6c11fbf544871adae1155e523b57ee0fb3a8ae670994d826bd666e192`.
 
 ## Not done / limitations
 
-- **No device or emulator**: nothing has been installed, launched, tapped, or
-  visually verified on Android. Frust maturity gate and Rust-to-UI runtime proof
-  remain pending on a device; headless `Tester` tests are host evidence only.
-- No live Android network request has been made or verified; TLS/reqwest and
-  cache writes are compile-checked and fixture-tested on host only.
+- **Remaining Frust maturity gate items**: release build not built/signed
+  (`frust build apk --release` requires signing config); accessibility
+  (labels/focus order/touch targets) not audited; large-font/narrow-phone
+  overflow checks not run; no artwork/images UI yet to exercise image loading;
+  list performance not profiled beyond scrolling and `Load more`; nested-screen
+  back behavior not applicable yet.
+- No emulator/system image installed (physical tablet substitutes).
+- Minor UX observation: resuming from background while the search field remains
+  focused re-shows the IME (content resizes correctly).
 - No M3E Canvas design yet (Phase 2); shell uses baseline Material 3 colours only.
 - Home feed, Library, signed-in account flows, artwork images, and playback are
   not implemented. No Media3/MediaSession code yet; `rodio` is not portable.
@@ -111,7 +168,9 @@ evidence; live Android network behavior and on-device UI are unverified.
 
 ## Next concrete action
 
-1. When a physical Android device is available: run the Frust maturity gate and
-   verify navigation, theme, IME/text entry, live anonymous search, offline
-   error/Retry, Load more and logcat on-device.
-2. Then start the Media3/MediaSession playback proof of concept per D-004.
+1. Start the Media3/MediaSession playback proof of concept per D-004
+   (foreground service, MediaSession, notification/lock-screen controls,
+   background playback), using the now device-verified Frust shell.
+2. Complete remaining maturity-gate items as they become applicable
+   (accessibility audit, large-font check, release signing/build, nested-screen
+   back).

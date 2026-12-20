@@ -4,6 +4,10 @@
 //! four destinations behind a bottom navigation bar, a working light/dark
 //! theme toggle, and an off-thread search flow with explicit loading, empty,
 //! error and ready states. Playback and account features are not implemented yet.
+//!
+//! The initial theme is pinned in the `setup` block below so the first frame
+//! matches `AppState::dark_mode` instead of inheriting the platform's dark
+//! mode until the first toggle.
 
 mod app;
 mod screens;
@@ -75,5 +79,8 @@ frust::app!(
     YtmAndroidApp,
     setup = {
         frust_material::install();
+        // Pin the first frame to the shell's initial `dark_mode` value;
+        // `install()` alone follows the platform dark setting until a toggle.
+        theme::apply(app::DEFAULT_DARK_MODE);
     }
 );

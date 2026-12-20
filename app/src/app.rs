@@ -38,6 +38,9 @@ impl Tab {
     }
 }
 
+/// Initial theme brightness for the shell; must match [`AppState::dark_mode`].
+pub const DEFAULT_DARK_MODE: bool = false;
+
 /// The shell's whole retained state.
 pub struct AppState {
     /// The selected bottom-navigation destination.
@@ -55,7 +58,7 @@ impl Default for AppState {
         Self {
             tab: Tab::Home,
             search_query: String::new(),
-            dark_mode: false,
+            dark_mode: DEFAULT_DARK_MODE,
             search: None,
         }
     }

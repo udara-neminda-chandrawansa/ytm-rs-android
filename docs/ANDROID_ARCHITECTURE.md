@@ -1,7 +1,8 @@
 # Android architecture (proposal)
 
-Status: Phase 0 proposal. Nothing here is proven on a device yet. It will be revised
-after the Frust Android hello-world and the playback proof of concept.
+Status: Phase 0 proposal, revised 2026-12-20 after the Frust Android shell and
+anonymous-search flow passed the first physical-device gate. Playback and the
+Media3/MediaSession adapter are not implemented or proven on a device yet.
 
 ## Repository layout (as of 2026-12-20)
 
@@ -181,6 +182,35 @@ release build) before adoption. Do not add all of them at once.
 - UI maps variants to retry affordances; parse errors are not shown as "no results".
 - No credentials, cookies, tokens, or full stream URLs in error strings or logs.
 
+## Frust Android device-gate evidence (2026-12-20)
+
+Verified on a physical Lenovo Tab M10 Plus 3rd Gen (`TB125FU`, serial
+`HA1NT3H4`, Android 13 / SDK 33, arm64-v8a, 1200x2000 @ 240 dpi, system UI dark
+mode); no emulator/system image is installed.
+
+- Debug APK builds, installs (`adb install -r`), and cold-launches; bottom
+  navigation, Home → Search action, controlled text field, IME show/hide and
+  resize, light/dark toggle, live anonymous search, continuation `Load more`,
+  offline error + `Retry` recovery, tab/background state retention, and back at
+  root (task moves to background; relaunch resumes `HOT`) all worked.
+- `MainActivity` manifest requirements found by the gate:
+  `android:launchMode="singleTop"` and `android:configChanges` must include
+  `orientation|screenSize|screenLayout|smallestScreenSize|density|layoutDirection`
+  (plus `keyboard|keyboardHidden|navigation|uiMode|fontScale`). Without
+  `screenLayout`/`smallestScreenSize`/`density`/`layoutDirection`, rotating from
+  portrait back to landscape changed `CONFIG_SCREEN_LAYOUT` and Android
+  relaunched the activity, resetting app state. With the fix, rotation logs
+  only `finishDrawing of orientation change` and retains the same activity/pid
+  and UI state.
+- Initial theme brightness is pinned in `app!` setup to
+  `AppState::dark_mode` (`app::DEFAULT_DARK_MODE`); `frust_material::install()`
+  alone followed platform dark mode until the first toggle.
+- Logcat: no app crash/panic and no credentials/tokens/stream URLs; non-fatal
+  platform `gralloc4` warnings appeared on one frame/resume.
+- Not yet covered: release build/signing, accessibility labels/focus/touch
+  targets, large-font/narrow-phone overflow, artwork image loading, list
+  performance profiling, nested-screen back behavior, and any Media3 playback.
+
 ## Phase 0 gate (what must be true before feature work)
 
 1. `docs/UPSTREAM_AUDIT.md` complete (done, this phase).
@@ -198,4 +228,5 @@ decision report before changing frameworks.
 - Media3 support for the stream formats ytm-rs resolves; needs a format matrix.
 - Authentication policy for a third-party YouTube Music client.
 - GPL-3.0-only distribution obligations.
-- Emulator/device availability in this environment (currently none).
+- Emulator/system image unavailable in this environment; the physical tablet
+  covers the device gate, but release-build and accessibility checks remain.
