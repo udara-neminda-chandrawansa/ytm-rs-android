@@ -5619,7 +5619,9 @@ name = "ytm_android"
 version = "0.1.0"
 dependencies = [
  "frust-material",
+ "frust-plugin",
  "frust-ui",
+ "jni 0.22.5",
  "log",
  "serde_json",
  "wasm-bindgen",

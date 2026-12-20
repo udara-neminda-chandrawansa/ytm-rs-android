@@ -2,7 +2,8 @@
 //!
 //! This crate contains logic extracted from `ytm-rs` (GPL-3.0-only) behind a
 //! UI-free, platform-free boundary: typed models, typed errors, an InnerTube
-//! transport over an injectable HTTP seam, and the anonymous search slice.
+//! transport over an injectable HTTP seam, the anonymous search slice, and the
+//! platform-neutral playback model.
 //!
 //! It has no `egui`, `rodio`, `wry`, `tao`, `keyring`, or desktop-integration
 //! dependencies. Authentication, signed-in library actions, podcast toggles,
@@ -11,6 +12,7 @@
 mod error;
 mod locale;
 mod model;
+mod playback;
 mod search;
 mod store;
 mod transport;
@@ -20,6 +22,9 @@ pub use locale::{COUNTRIES, ENGLISH, LANGUAGES, Locale, country, language};
 pub use model::{
     Card, Chip, Link, Shelf, ShelfKind, Target, Thumb, Track, UvRect, pick, pick_thumb,
     quick_picks, sized, sized_for, square_crop_px, ytimg_max,
+};
+pub use playback::{
+    PlaybackCommand, PlaybackError, PlaybackItem, PlaybackSnapshot, PlaybackStatus, RepeatMode,
 };
 pub use search::{
     Filter, SearchLead, SearchPage, Spelling, search_lead, search_more, search_songs_page,

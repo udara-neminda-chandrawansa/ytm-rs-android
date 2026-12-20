@@ -1,0 +1,432 @@
+package dev.ytmrs.ytm_android
+
+import android.app.PendingIntent
+import android.content.Intent
+import android.media.AudioDeviceCallback
+import android.media.AudioDeviceInfo
+import android.media.AudioManager
+import android.os.Bundle
+import android.os.Handler
+import android.os.Looper
+import androidx.annotation.OptIn
+import androidx.media3.common.AudioAttributes
+import androidx.media3.common.C
+import androidx.media3.common.MediaItem
+import androidx.media3.common.MediaMetadata
+import androidx.media3.common.PlaybackException
+import androidx.media3.common.Player
+import androidx.media3.common.util.UnstableApi
+import androidx.media3.exoplayer.ExoPlayer
+import androidx.media3.session.MediaSession
+import androidx.media3.session.MediaSessionService
+import org.json.JSONArray
+import org.json.JSONObject
+
+/**
+ * Authoritative Android playback owner for the proof of concept.
+ *
+ * Media3's [MediaSessionService] owns the ExoPlayer, publishes the media
+ * notification / lock-screen controls, handles media-button and Bluetooth
+ * transport commands, and keeps audio running while the activity is stopped
+ * or the screen is locked. The service handles audio focus and noisy-device
+ * events through ExoPlayer, and reports a throttled JSON snapshot to Rust.
+ *
+ * The proof of concept plays two original synthesized WAV assets bundled in
+ * `assets/`; the ytm-rs stream adapter is connected only after this service
+ * passes the device gate.
+ */
+@OptIn(UnstableApi::class)
+class PlaybackService : MediaSessionService() {
+    private var player: ExoPlayer? = null
+    private var mediaSession: MediaSession? = null
+    private var playbackError: PlaybackException? = null
+    private val mainHandler = Handler(Looper.getMainLooper())
+    private var audioManager: AudioManager? = null
+
+    private val positionTicker = object : Runnable {
+        override fun run() {
+            emitSnapshot()
+            if (player?.isPlaying == true) {
+                mainHandler.postDelayed(this, POSITION_INTERVAL_MS)
+            }
+        }
+    }
+
+    private val audioDeviceCallback = object : AudioDeviceCallback() {
+        override fun onAudioDevicesAdded(addedDevices: Array<out AudioDeviceInfo>?) {
+            emitSnapshot()
+        }
+
+        override fun onAudioDevicesRemoved(removedDevices: Array<out AudioDeviceInfo>?) {
+            emitSnapshot()
+        }
+    }
+
+    private val playerListener = object : Player.Listener {
+        override fun onPlaybackStateChanged(playbackState: Int) {
+            if (playbackState == Player.STATE_BUFFERING || playbackState == Player.STATE_READY) {
+                playbackError = null
+            }
+        }
+
+        override fun onPlayerError(error: PlaybackException) {
+            playbackError = error
+        }
+
+        override fun onEvents(player: Player, events: Player.Events) {
+            if (events.containsAny(
+                    Player.EVENT_PLAYBACK_STATE_CHANGED,
+                    Player.EVENT_PLAY_WHEN_READY_CHANGED,
+                    Player.EVENT_IS_PLAYING_CHANGED,
+                    Player.EVENT_MEDIA_ITEM_TRANSITION,
+                    Player.EVENT_POSITION_DISCONTINUITY,
+                    Player.EVENT_PLAYER_ERROR,
+                    Player.EVENT_REPEAT_MODE_CHANGED,
+                    Player.EVENT_SHUFFLE_MODE_ENABLED_CHANGED,
+                    Player.EVENT_TIMELINE_CHANGED,
+                    Player.EVENT_MEDIA_METADATA_CHANGED,
+                )
+            ) {
+                emitSnapshot()
+                updatePositionTicker()
+            }
+        }
+
+        override fun onIsPlayingChanged(isPlaying: Boolean) {
+            updatePositionTicker()
+        }
+    }
+
+    override fun onCreate() {
+        super.onCreate()
+        isRunning = true
+
+        val audioAttributes = AudioAttributes.Builder()
+            .setUsage(C.USAGE_MEDIA)
+            .setContentType(C.AUDIO_CONTENT_TYPE_MUSIC)
+            .build()
+
+        val exoPlayer = ExoPlayer.Builder(this)
+            .setAudioAttributes(audioAttributes, /* handleAudioFocus = */ true)
+            .setHandleAudioBecomingNoisy(true)
+            .setWakeMode(C.WAKE_MODE_LOCAL)
+            .build()
+        exoPlayer.addListener(playerListener)
+        player = exoPlayer
+
+        val launchIntent = Intent(this, MainActivity::class.java).apply {
+            flags = Intent.FLAG_ACTIVITY_SINGLE_TOP or Intent.FLAG_ACTIVITY_CLEAR_TOP
+        }
+        val sessionActivity = PendingIntent.getActivity(
+            this,
+            0,
+            launchIntent,
+            PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT,
+        )
+        val session = MediaSession.Builder(this, exoPlayer)
+            .setId(SESSION_ID)
+            .setSessionActivity(sessionActivity)
+            .build()
+        mediaSession = session
+        // Register the session with the service so Media3 creates the media
+        // notification and promotes playback to a foreground service even when
+        // playback is started by our own Intent rather than a MediaController.
+        addSession(session)
+
+        audioManager = getSystemService(AUDIO_SERVICE) as? AudioManager
+        audioManager?.registerAudioDeviceCallback(audioDeviceCallback, mainHandler)
+    }
+
+    override fun onGetSession(controllerInfo: MediaSession.ControllerInfo): MediaSession? =
+        mediaSession
+
+    override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
+        val action = intent?.action
+        when (action) {
+            ACTION_START_TEST_QUEUE -> {
+                startTestQueue()
+                return START_NOT_STICKY
+            }
+            ACTION_PLAY -> {
+                player?.play()
+                emitSnapshot()
+                return START_NOT_STICKY
+            }
+            ACTION_PAUSE -> {
+                player?.pause()
+                emitSnapshot()
+                return START_NOT_STICKY
+            }
+            ACTION_SEEK -> {
+                val positionMs = intent.getLongExtra(EXTRA_POSITION_MS, 0L).coerceAtLeast(0L)
+                player?.seekTo(positionMs)
+                emitSnapshot()
+                return START_NOT_STICKY
+            }
+            ACTION_NEXT -> {
+                player?.seekToNext()
+                emitSnapshot()
+                return START_NOT_STICKY
+            }
+            ACTION_PREVIOUS -> {
+                player?.seekToPrevious()
+                emitSnapshot()
+                return START_NOT_STICKY
+            }
+            ACTION_STOP -> {
+                stopPlayback()
+                return START_NOT_STICKY
+            }
+        }
+        return super.onStartCommand(intent, flags, startId)
+    }
+
+    override fun onTaskRemoved(rootIntent: Intent?) {
+        // Media3 keeps playback running while a session is actively playing and
+        // pauses/stops an idle or paused session when the task is removed.
+        super.onTaskRemoved(rootIntent)
+    }
+
+    override fun onDestroy() {
+        mainHandler.removeCallbacks(positionTicker)
+        audioManager?.unregisterAudioDeviceCallback(audioDeviceCallback)
+        audioManager = null
+
+        val session = mediaSession
+        mediaSession = null
+        session?.release()
+        val exoPlayer = player
+        player = null
+        if (exoPlayer != null) {
+            exoPlayer.removeListener(playerListener)
+            exoPlayer.release()
+        }
+        isRunning = false
+        emitIdleSnapshot()
+        super.onDestroy()
+    }
+
+    private fun startTestQueue() {
+        val exoPlayer = player ?: return
+        playbackError = null
+        exoPlayer.setMediaItems(testQueue(), 0, 0L)
+        exoPlayer.prepare()
+        exoPlayer.play()
+        emitSnapshot()
+        updatePositionTicker()
+    }
+
+    private fun stopPlayback() {
+        mainHandler.removeCallbacks(positionTicker)
+        playbackError = null
+        val exoPlayer = player
+        if (exoPlayer != null) {
+            exoPlayer.stop()
+            exoPlayer.clearMediaItems()
+        }
+        val session = mediaSession
+        mediaSession = null
+        session?.release()
+        stopForeground(STOP_FOREGROUND_REMOVE)
+        emitIdleSnapshot()
+        stopSelf()
+    }
+
+    private fun updatePositionTicker() {
+        mainHandler.removeCallbacks(positionTicker)
+        if (player?.isPlaying == true) {
+            mainHandler.postDelayed(positionTicker, POSITION_INTERVAL_MS)
+        }
+    }
+
+    private fun testQueue(): List<MediaItem> = listOf(
+        testItem(
+            asset = "test_tone_a.wav",
+            id = "test-tone-a",
+            title = "POC Tone A",
+        ),
+        testItem(
+            asset = "test_tone_b.wav",
+            id = "test-tone-b",
+            title = "POC Tone B",
+        ),
+    )
+
+    private fun testItem(asset: String, id: String, title: String): MediaItem =
+        MediaItem.Builder()
+            .setMediaId(id)
+            .setUri("asset:///$asset")
+            .setMediaMetadata(
+                MediaMetadata.Builder()
+                    .setTitle(title)
+                    .setArtist("ytm-rs-android synthesized test tone")
+                    .setAlbumTitle("Playback POC")
+                    .setDurationMs(TEST_TONE_DURATION_MS)
+                    .build(),
+            )
+            .build()
+
+    private fun emitSnapshot() {
+        val exoPlayer = player ?: return
+        val error = playbackError
+        val currentItem = if (exoPlayer.mediaItemCount > 0) {
+            exoPlayer.getMediaItemAt(exoPlayer.currentMediaItemIndex.coerceAtLeast(0))
+        } else {
+            null
+        }
+        val status = when {
+            error != null -> "error"
+            exoPlayer.playbackState == Player.STATE_IDLE -> "idle"
+            exoPlayer.playbackState == Player.STATE_BUFFERING ->
+                if (exoPlayer.playWhenReady && exoPlayer.currentPosition > 0L) "buffering" else "loading"
+            exoPlayer.playbackState == Player.STATE_READY ->
+                if (exoPlayer.isPlaying) "playing" else "paused"
+            exoPlayer.playbackState == Player.STATE_ENDED -> "ended"
+            else -> "idle"
+        }
+        val durationMs = resolveDurationMs(exoPlayer, currentItem)
+        val queue = JSONArray()
+        for (index in 0 until exoPlayer.mediaItemCount) {
+            queue.put(itemJson(exoPlayer.getMediaItemAt(index)))
+        }
+        val currentIndex = if (exoPlayer.mediaItemCount > 0 && exoPlayer.currentMediaItemIndex != C.INDEX_UNSET) {
+            exoPlayer.currentMediaItemIndex
+        } else {
+            null
+        }
+        val snapshot = JSONObject()
+            .put("status", status)
+            .put("current", currentItem?.let(::itemJson) ?: JSONObject.NULL)
+            .put("position_ms", exoPlayer.currentPosition.coerceAtLeast(0L))
+            .put("duration_ms", durationMs ?: JSONObject.NULL)
+            .put("buffered_ms", resolveBufferedMs(exoPlayer, durationMs) ?: JSONObject.NULL)
+            .put("queue", queue)
+            .put("current_index", currentIndex ?: JSONObject.NULL)
+            .put("repeat", repeatModeName(exoPlayer.repeatMode))
+            .put("shuffle", exoPlayer.shuffleModeEnabled)
+            .put("error", error?.let(::errorJson) ?: JSONObject.NULL)
+            .put("audio_route", currentAudioRoute() ?: JSONObject.NULL)
+        PlaybackBridge.deliverSnapshot(snapshot.toString())
+    }
+
+    private fun emitIdleSnapshot() {
+        val snapshot = JSONObject()
+            .put("status", "idle")
+            .put("current", JSONObject.NULL)
+            .put("position_ms", 0L)
+            .put("duration_ms", JSONObject.NULL)
+            .put("buffered_ms", JSONObject.NULL)
+            .put("queue", JSONArray())
+            .put("current_index", JSONObject.NULL)
+            .put("repeat", "off")
+            .put("shuffle", false)
+            .put("error", JSONObject.NULL)
+            .put("audio_route", JSONObject.NULL)
+        PlaybackBridge.deliverSnapshot(snapshot.toString())
+    }
+
+    private fun itemJson(item: MediaItem): JSONObject {
+        val metadata = item.mediaMetadata
+        return JSONObject()
+            .put("id", item.mediaId)
+            .put("title", metadata.title?.toString() ?: "")
+            .put("artist", metadata.artist?.toString() ?: "")
+            .put("album", metadata.albumTitle?.toString() ?: JSONObject.NULL)
+            .put("duration_ms", metadata.durationMs?.takeIf { it > 0L } ?: JSONObject.NULL)
+    }
+
+    private fun errorJson(error: PlaybackException): JSONObject = JSONObject()
+        .put("message", errorMessage(error))
+        .put("retryable", isRetryable(error))
+
+    private fun resolveDurationMs(exoPlayer: ExoPlayer, item: MediaItem?): Long? {
+        val duration = exoPlayer.duration
+        if (duration > 0L && duration != C.TIME_UNSET) {
+            return duration
+        }
+        return item?.mediaMetadata?.durationMs?.takeIf { it > 0L }
+    }
+
+    private fun resolveBufferedMs(exoPlayer: ExoPlayer, durationMs: Long?): Long? {
+        val buffered = exoPlayer.bufferedPosition
+        if (buffered < 0L) return null
+        return if (durationMs != null) buffered.coerceAtMost(durationMs) else buffered
+    }
+
+    private fun repeatModeName(mode: Int): String = when (mode) {
+        Player.REPEAT_MODE_ONE -> "one"
+        Player.REPEAT_MODE_ALL -> "all"
+        else -> "off"
+    }
+
+    /** User-safe error text; never include an exception message or media URL. */
+    private fun errorMessage(error: PlaybackException): String = when (error.errorCode) {
+        PlaybackException.ERROR_CODE_IO_FILE_NOT_FOUND -> "Audio file not found"
+        PlaybackException.ERROR_CODE_IO_NETWORK_CONNECTION_FAILED,
+        PlaybackException.ERROR_CODE_IO_NETWORK_CONNECTION_TIMEOUT,
+        -> "Network unavailable"
+        PlaybackException.ERROR_CODE_DECODING_FAILED,
+        PlaybackException.ERROR_CODE_DECODING_FORMAT_UNSUPPORTED,
+        PlaybackException.ERROR_CODE_DECODING_FORMAT_EXCEEDS_CAPABILITIES,
+        -> "Unsupported audio format"
+        PlaybackException.ERROR_CODE_PARSING_CONTAINER_MALFORMED,
+        PlaybackException.ERROR_CODE_PARSING_MANIFEST_MALFORMED,
+        -> "Audio file could not be read"
+        else -> "Playback failed"
+    }
+
+    private fun isRetryable(error: PlaybackException): Boolean = when (error.errorCode) {
+        PlaybackException.ERROR_CODE_IO_NETWORK_CONNECTION_FAILED,
+        PlaybackException.ERROR_CODE_IO_NETWORK_CONNECTION_TIMEOUT,
+        PlaybackException.ERROR_CODE_IO_UNSPECIFIED,
+        PlaybackException.ERROR_CODE_UNSPECIFIED,
+        -> true
+        else -> false
+    }
+
+    private fun currentAudioRoute(): String? {
+        val manager = audioManager ?: return null
+        val devices = manager.getDevices(AudioManager.GET_DEVICES_OUTPUTS)
+        val names = devices
+            .filter { it.isSink && it.type != AudioDeviceInfo.TYPE_TELEPHONY }
+            .mapNotNull { routeName(it.type) }
+            .distinct()
+        return names.joinToString(", ").takeIf { it.isNotEmpty() }
+    }
+
+    private fun routeName(type: Int): String? = when (type) {
+        AudioDeviceInfo.TYPE_BUILTIN_SPEAKER -> "Speaker"
+        AudioDeviceInfo.TYPE_WIRED_HEADSET -> "Wired headset"
+        AudioDeviceInfo.TYPE_WIRED_HEADPHONES -> "Wired headphones"
+        AudioDeviceInfo.TYPE_BLUETOOTH_A2DP,
+        AudioDeviceInfo.TYPE_BLUETOOTH_SCO,
+        -> "Bluetooth"
+        AudioDeviceInfo.TYPE_USB_HEADSET,
+        AudioDeviceInfo.TYPE_USB_DEVICE,
+        -> "USB audio"
+        AudioDeviceInfo.TYPE_BLE_HEADSET,
+        AudioDeviceInfo.TYPE_BLE_SPEAKER,
+        -> "Bluetooth LE"
+        AudioDeviceInfo.TYPE_HEARING_AID -> "Hearing aid"
+        else -> null
+    }
+
+    companion object {
+        const val ACTION_START_TEST_QUEUE = "dev.ytmrs.ytm_android.action.START_TEST_QUEUE"
+        const val ACTION_PLAY = "dev.ytmrs.ytm_android.action.PLAY"
+        const val ACTION_PAUSE = "dev.ytmrs.ytm_android.action.PAUSE"
+        const val ACTION_SEEK = "dev.ytmrs.ytm_android.action.SEEK"
+        const val ACTION_NEXT = "dev.ytmrs.ytm_android.action.NEXT"
+        const val ACTION_PREVIOUS = "dev.ytmrs.ytm_android.action.PREVIOUS"
+        const val ACTION_STOP = "dev.ytmrs.ytm_android.action.STOP"
+        const val EXTRA_POSITION_MS = "position_ms"
+
+        private const val SESSION_ID = "ytm_android_playback_poc"
+        private const val POSITION_INTERVAL_MS = 500L
+        private const val TEST_TONE_DURATION_MS = 12_000L
+
+        @Volatile
+        var isRunning: Boolean = false
+            private set
+    }
+}

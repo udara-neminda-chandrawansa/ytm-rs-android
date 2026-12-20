@@ -10,6 +10,7 @@
 //! mode until the first toggle.
 
 mod app;
+mod playback;
 mod screens;
 mod search;
 mod theme;
@@ -28,6 +29,7 @@ impl Component for YtmAndroidApp {
     fn init(&self) -> AppState {
         AppState {
             search: Some(search::SearchSession::start()),
+            playback: Some(playback::PlaybackSession::start()),
             ..AppState::default()
         }
     }
@@ -59,7 +61,7 @@ impl Component for YtmAndroidApp {
         );
 
         let body: AnyView<AppState> = match state.tab {
-            Tab::Home => any(screens::home_screen()),
+            Tab::Home => any(screens::home_screen(state)),
             Tab::Search => any(screens::search_screen(state)),
             Tab::Library => any(screens::library_screen()),
             Tab::Settings => any(screens::settings_screen(state)),

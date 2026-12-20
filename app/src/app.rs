@@ -51,6 +51,9 @@ pub struct AppState {
     pub dark_mode: bool,
     /// Anonymous catalog session started by the root component's `init`.
     pub(crate) search: Option<crate::search::SearchSession>,
+    /// Playback session started by the root component's `init`; owns the
+    /// reactive snapshot fed by the Android media service.
+    pub(crate) playback: Option<crate::playback::PlaybackSession>,
 }
 
 impl Default for AppState {
@@ -60,6 +63,7 @@ impl Default for AppState {
             search_query: String::new(),
             dark_mode: DEFAULT_DARK_MODE,
             search: None,
+            playback: None,
         }
     }
 }
