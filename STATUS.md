@@ -1,6 +1,6 @@
 # Status
 
-**Phase:** 5 — Media3/MediaSession playback proof of concept device-verified; anonymous catalog search and Frust shell verified; ytm-rs stream adapter, M3E design, and remaining maturity-gate items pending
+**Phase:** 5 — anonymous search-result playback through Media3/MediaSession device-verified (ytm-rs stream resolver + HLS fallback); M3E design and remaining maturity-gate items pending
 **Updated:** 2026-12-20
 
 ## Completed
@@ -245,6 +245,102 @@ APK contents: `lib/arm64-v8a/libytm_android.so` 22,111,224 bytes,
 `classes.dex` 10,906,836 bytes, `AndroidManifest.xml` 7,876 bytes,
 `assets/test_tone_{a,b}.wav` 529,244 bytes each.
 
+### Phase 5: anonymous search-result playback (ytm-rs stream adapter) (2026-12-20)
+
+- `crates/ytm-core/src/stream.rs`: anonymous audio resolver adapted from
+  upstream `ytm-rs/src/innertube.rs`.
+  - visionOS InnerTube `/player` client (`X-YouTube-Client-Name: 101`,
+    version `1.02`) returns plain unciphered URLs; iOS Producer
+    (`clientName=IOS_PRODUCER`, AAC only) is the fallback for Made-for-Kids
+    songs.
+  - Format preference is itag 251 (Opus/WebM), then 140/139 (AAC/MP4),
+    preferring the original audio track via `xtags` (`acont=original`), then
+    `audioTrack.audioIsDefault`, then the first.
+  - `AudioStream` carries the resolving client's user agent; its `Debug` redacts
+    the URL; errors use `CoreError::Unplayable` with user-safe text and never
+    include stream URLs or upstream reasons.
+  - Because this network's visionOS file URLs are cut off around 1 MiB (an
+    anonymous YouTube experiment, matching upstream's `hls_audio` fallback), the
+    resolver probes the last byte of the progressive URL with a bounded
+    `Range` request. On HTTP 403 it fetches the player response's HLS master
+    manifest, selects the itag 234 AAC audio rendition (preferring the original
+    audio track), and returns that media-playlist URL with
+    `mime_type = "application/x-mpegURL"`; if HLS fails it falls back to iOS
+    Producer. When `contentLength` is unknown the probe asks for byte
+    1,500,000 and only HTTP 403 counts as cut off (a shorter file answers 416);
+    the transport seam gained `get_text` and `probe_range` helpers.
+- `crates/ytm-core/src/playback.rs`: `PlaybackSource` (track metadata + stream
+  URL + MIME type + user agent, `Debug` redacts URL),
+  `PlaybackCommand::PlayQueue(Vec<PlaybackSource>)`, and
+  `encode_play_queue` for the internal JNI command; queue JSON is never logged.
+- `app/src/playback.rs`: `PlaybackResolver` `UseTask` resolves the tapped search
+  track off the UI thread via the shared `ApiProvider`, sends a single-item
+  `PlayQueue` command, and exposes resolving/error state; the JNI backend
+  encodes the queue JSON and calls `PlaybackBridge.playQueue`.
+- `app/src/api.rs`: one lazily created `Api` over the app-private `FileStore`
+  (fallback `MemoryStore`) shared by search and stream resolution.
+- `app/src/screens/search.rs`: search result rows are pressable; tapping a row
+  resolves and plays it, shows resolving/error/player status, and highlights the
+  selected/current row. Home playback card copy now describes real tracks.
+- Kotlin `PlaybackBridge.playQueue` validates the JSON array and starts the
+  service with `ACTION_PLAY_QUEUE`; `PlaybackService.parseQueueSources` builds
+  per-item `ProgressiveMediaSource` or `HlsMediaSource` with a per-item
+  `DefaultHttpDataSource.Factory` using the source's user agent (15 s connect /
+  20 s read timeout, cross-protocol redirects). Added pinned
+  `androidx.media3:media3-exoplayer-hls:1.11.0`; no stream URLs are logged or
+  included in snapshots. Temporary diagnostics used during debugging were
+  removed.
+- Host tests: `crates/ytm-core/tests/stream_flow.rs` (5 fixture tests covering
+  visionOS request shape, original-track preference, iOS Producer fallback,
+  safe refusal errors, HTTP failure, cutoff probe, and HLS playlist selection)
+  and HLS playlist/relative-URI unit tests; playback queue encode/redact tests;
+  `app/src/search.rs` row-tap/resolver tests.
+
+Device verification on `HA1NT3H4` (Lenovo Tab M10 Plus 3rd Gen `TB125FU`,
+Android 13 / SDK 33, arm64-v8a, 2000x1200 landscape, Wi-Fi connected):
+
+- Live anonymous search for `blinding lights` returned real rows; tapping
+  `Blinding Lights` (The Weeknd, 3:22) resolved and started playback. The UI
+  showed `Player: Playing — Blinding Lights`; `dumpsys media_session` reported
+  `state=3`, advancing position (9.1 s → 33.3 s → 54 s while backgrounded/locked),
+  buffered position, and metadata `Blinding Lights / The Weeknd / Blinding
+  Lights`; audio focus was granted and ExoPlayer's AudioTrack ran. The track
+  played past the 1 MiB cutoff, confirming the HLS AAC fallback path on this
+  network (the resolver's range probe returned 403 for the progressive URL).
+- Notification: foreground Media3 notification showed title `Blinding Lights`
+  and artist `The Weeknd`; screen-off/lock and `KEYCODE_HOME` kept playback
+  advancing. `cmd media_session dispatch pause|play|fast-forward|rewind` paused
+  at 39.3 s, resumed from 39.3 s, seeked forward to 78.2 s, and seeked back to
+  75.1 s with buffered position updated. `audio route` displayed `Speaker`.
+- Tapping a second search row (`blinding lights (Best Part)`) replaced the
+  playing track with new metadata and advancing position (0 → 9.5 s), with no
+  ExoPlayer error.
+- Home card Stop returned to `Status: Idle` / `No audio loaded`, removed the
+  notification (count 0), and stopped the service (no `PlaybackService` record,
+  no active MediaSession).
+- Logcat scan: no app crash/`FATAL EXCEPTION`, no ExoPlayer `Playback error`,
+  and zero `googlevideo`/`videoplayback`/`m3u8`/`sig=` strings in logcat
+  (stream URL leakage count 0). Temporary probe scripts and screenshots were
+  removed from `/tmp/opencode`; no device test artifacts were left on the
+  tablet.
+- Not observed on this network: direct progressive WebM/Opus playback from
+  visionOS (device network has the 1 MiB cutoff, so playback used HLS AAC); the
+  progressive path is covered by fixture tests and was the initial failure
+  before HLS was added. iOS Producer AAC playback was exercised only through
+  fixture tests. Network loss during real stream playback was not forced.
+
+Verification after stream adapter/search playback (2026-12-20):
+
+| Command | Result |
+|---|---|
+| `cargo fmt --all -- --check` | pass |
+| `cargo clippy --locked --workspace --all-targets -- -D warnings` | pass — 0 warnings |
+| `cargo test --locked --workspace` | pass — ytm-core 40 unit + 8 search integration + 5 stream integration; ytm_android 20 unit; 0 failed |
+| `source scripts/android-env.sh && cargo ndk -t arm64-v8a --platform 29 clippy --locked --workspace --all-targets -- -D warnings` | pass — 0 warnings |
+| `cd app && source ../scripts/android-env.sh && frust build apk --debug --target-platform android-arm64` | **BUILD SUCCESSFUL** in 1m 2s (67 tasks); APK 45,542,157 bytes, SHA-256 `5d2ab805411dfeffbc68cf8afbde00b261991dae4022af063f8b5bda185b7d06` |
+| `adb -s HA1NT3H4 install -r app/build/android/app/outputs/apk/debug/app-debug.apk` | `Success` |
+| live search row tap + `dumpsys media_session` + `dumpsys notification` + logcat scan | playing/seek/background/lock-screen/stop verified; 0 URL leakage strings |
+
 ## Not done / limitations
 
 - **Remaining Frust maturity gate items**: release build not built/signed
@@ -258,14 +354,17 @@ APK contents: `lib/arm64-v8a/libytm_android.so` 22,111,224 bytes,
   focused re-shows the IME (content resizes correctly).
 - No M3E Canvas design yet (Phase 2); shell uses baseline Material 3 colours only.
 - Home feed, Library, signed-in account flows, and artwork images are not
-  implemented. Playback exists only as the bundled-tone Media3/MediaSession
-  proof of concept; the ytm-rs stream adapter, format matrix, artwork metadata,
-  and network playback are not connected yet. `rodio` remains desktop-only.
-- Playback POC hardware coverage gaps: noisy unplug/headset unplug not
-  exercised on a physical headset (configured in ExoPlayer; shell broadcast is
-  protected), physical headset/Bluetooth transport buttons not exercised (no
-  device connected; media-key dispatch passed), audio-route switching beyond
-  Speaker not exercised, and runtime error/retry UI not forced on device.
+  implemented. Anonymous search-result tracks play one at a time through the
+  Media3/MediaSession service; building multi-track queues from search/albums,
+  repeat/shuffle UI, stream expiry re-resolution, and artwork metadata remain.
+  Playback is anonymous-only (no Premium/PO-token/signed-in paths); `rodio`
+  remains desktop-only.
+- Playback hardware coverage gaps: noisy unplug/headset unplug not exercised on
+  a physical headset (configured in ExoPlayer; shell broadcast is protected),
+  physical headset/Bluetooth transport buttons not exercised (no device
+  connected; media-key dispatch passed), audio-route switching beyond Speaker
+  not exercised, and runtime error/retry UI not forced on device. Network loss
+  during real stream playback was not forced.
 - Artwork URLs/thumbs parsed by `ytm-core` are stored as data, not rendered.
 - Debug APK grew from 22 MB → 41 MB → 45 MB as shell/network/Media3 code was
   added; ~17.4 MB of unexplained zip gap before `AndroidManifest.xml` remains,
@@ -275,10 +374,9 @@ APK contents: `lib/arm64-v8a/libytm_android.so` 22,111,224 bytes,
 
 ## Next concrete action
 
-1. Connect the ytm-rs stream adapter to the device-verified playback contract
-   and service: resolve just-in-time stream URLs without logging them, verify
-   the Media3 format matrix, keep queue/position authoritative in the service,
-   and add network loss/recovery coverage.
+1. Expand the playback slice: multi-track queues from search results, repeat/
+   shuffle UI and queue controls, stream-expiry re-resolution, artwork in
+   MediaSession metadata, and network-loss/recovery coverage.
 2. Complete remaining maturity-gate items as they become applicable
    (accessibility audit, large-font check, release signing/build, nested-screen
    back, artwork image loading, list profiling).

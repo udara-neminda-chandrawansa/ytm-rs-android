@@ -1,9 +1,10 @@
 # Android architecture (proposal)
 
 Status: Phase 0 proposal, revised 2026-12-20 after the Frust Android shell,
-anonymous-search flow, and Media3/MediaSession playback proof of concept passed
-device checks. The proof of concept plays bundled synthesized tones; the
-ytm-rs stream adapter is not connected yet.
+anonymous-search flow, Media3/MediaSession playback proof of concept, and
+anonymous search-result stream playback passed device checks. Resolved search
+results play through the Media3 service (HLS AAC fallback on networks where the
+visionOS progressive URLs are cut off around 1 MiB).
 
 ## Repository layout (as of 2026-12-20)
 
@@ -24,11 +25,14 @@ The repository is now a Cargo workspace (D-008):
   (`frust::paths::data_dir()/ytm-android/web-state.json`, falling back to
   `MemoryStore`); `app/src/screens/search.rs` renders explicit states and rows;
   `app/src/playback.rs` owns the UI-facing `PlaybackSession`, process-cached
-  snapshot, and the JNI command/callback bridge; `app/src/screens/home.rs`
-  renders the playback proof-of-concept card;
+  snapshot, `PlaybackResolver` task, and the JNI command/callback bridge;
+  `app/src/api.rs` shares one lazily opened core `Api` over the app-private
+  store between search and stream resolution; `app/src/screens/home.rs` renders
+  the playback card;
 - `crates/ytm-core`: UI-free portable core extracted from upstream `ytm-rs`
   (models, locale, typed `CoreError`, injectable transport/store, anonymous
-  search, and the platform-neutral playback snapshot/command model in
+  search, anonymous audio stream resolution with HLS fallback in
+  `src/stream.rs`, and the platform-neutral playback snapshot/command model in
   `src/playback.rs`). It has no `egui`, `rodio`, `wry`, `tao`, `keyring`,
   Media3, or desktop integration dependencies;
 - `app/android/app/src/main/kotlin/dev/ytmrs/ytm_android/PlaybackService.kt`:
@@ -149,7 +153,9 @@ pub struct PlaybackSnapshot {
 ```
 
 `PlaybackItem` carries id, title, artist, optional album, and optional
-duration; `PlaybackCommand` carries `StartTestQueue`, `Play`, `Pause`,
+duration; `PlaybackSource` adds the resolved stream URL (redacted in `Debug`),
+MIME type, and fetching user agent; `PlaybackCommand` carries
+`StartTestQueue`, `PlayQueue(Vec<PlaybackSource>)`, `Play`, `Pause`,
 `SeekTo(u64)`, `Next`, `Previous`, and `Stop`.
 
 - Android adapter translates commands to Media3 `Player` calls on the service.
@@ -182,6 +188,31 @@ duration; `PlaybackCommand` carries `StartTestQueue`, `Play`, `Pause`,
   notification/lock screen/media buttons drive the same session.
 - The POC plays two original synthesized 12 s WAV tones bundled in assets (see
   `NOTICE.md`); `rodio` remains desktop-only and is not used.
+
+### Anonymous search-result stream playback (2026-12-20)
+
+- `crates/ytm-core/src/stream.rs` resolves audio for a track id with the
+  anonymous visionOS InnerTube `/player` client (plain unciphered URLs),
+  falling back to iOS Producer AAC for Made-for-Kids songs. Format selection
+  prefers itag 251 (Opus/WebM), then 140/139 (AAC/MP4), and the original audio
+  track when dubs exist. `CoreError::Unplayable` carries user-safe errors only;
+  URLs stay out of errors, logs, and snapshots.
+- Cut-off detection: the resolver probes the last byte of the progressive URL
+  with a bounded `Range` request. On HTTP 403 (the anonymous visionOS 1 MiB
+  cutoff observed on this network) it fetches the same player response's HLS
+  master manifest and selects the itag 234 AAC audio media playlist (preferring
+  the original track's `YT-EXT-AUDIO-CONTENT-ID` via `URI`), returning
+  `mime_type = "application/x-mpegURL"`; if HLS fails it falls back to iOS
+  Producer.
+- `app/src/screens/search.rs` makes result rows pressable: tapping resolves the
+  track off the UI thread through `PlaybackResolver` and sends a single-item
+  `PlayQueue`; the UI shows resolving/error state and highlights the
+  selected/current row.
+- `PlaybackService.parseQueueSources` creates per-item `ProgressiveMediaSource`
+  or `HlsMediaSource` (pinned `androidx.media3:media3-exoplayer-hls:1.11.0`)
+  over a `DefaultHttpDataSource.Factory` using each source's user agent, with
+  cross-protocol redirects and 15 s connect / 20 s read timeouts. The service
+  remains the playback/queue/position authority.
 
 ## Plugin candidates (source-verified in Frust 0.6.9, not device-tested)
 

@@ -1,8 +1,9 @@
 # Test plan
 
-Status: draft. Host tests, the first physical-device maturity-gate run, and the
-playback proof-of-concept device check executed on 2026-12-20; results are
-recorded in `STATUS.md` and below. Items not yet run are marked pending.
+Status: draft. Host tests, the first physical-device maturity-gate run, the
+playback proof-of-concept device check, and anonymous search-result playback
+executed on 2026-12-20; results are recorded in `STATUS.md` and below. Items
+not yet run are marked pending.
 
 ## Rust
 
@@ -10,11 +11,17 @@ recorded in `STATUS.md` and below. Items not yet run are marked pending.
 - Fixture-based network tests: no ordinary unit test calls live YouTube endpoints.
 - Error-path tests: malformed JSON, missing fields, expired URLs, cancellation.
 - Playback model tests in `ytm-core`: snapshot JSON round-trip, optional fields,
-  malformed JSON, error retryability, and typed command values.
+  malformed JSON, error retryability, playback queue encoding/redaction, and
+  typed command values.
+- Stream resolver fixture tests (`crates/ytm-core/tests/stream_flow.rs`):
+  visionOS request shape and original-track preference, iOS Producer fallback,
+  safe refusal errors, HTTP failure, cut-off range probe, and HLS audio media
+  playlist selection/resolution.
 - Playback UI/bridge host tests in `app`: command forwarding, backend failure →
-  retryable error snapshot, service snapshot updates the reactive signal, and
-  the headless `Tester` Home playback card (initial Idle, Play test audio
-  command, snapshot rendering of title/time/route/Pause button).
+  retryable error snapshot, service snapshot updates the reactive signal,
+  search-row tap → resolve → play-queue, unplayable track → error without a
+  command, and the headless `Tester` Home playback card (initial Idle, Play test
+  audio command, snapshot rendering of title/time/route/Pause button).
 - Gates: `cargo fmt --all -- --check`, `cargo clippy --locked --workspace --all-targets -- -D warnings`,
   `cargo test --locked --workspace`.
 - Android target check with the pinned toolchain and ABI(s):
@@ -60,7 +67,8 @@ Playback proof-of-concept run on physical `HA1NT3H4` (Lenovo `TB125FU`, Android
 | Clean stop | **pass** — Stop released MediaSession/ExoPlayer, removed foreground notification and service, and UI returned to Idle |
 | Error + retryability | **partial** — model/mapping and UI error snapshot covered by host tests; runtime error path not forced on device |
 | Log hygiene | **pass** — no `YtmPlaybackBridge`/snapshot errors, `FATAL EXCEPTION`, panic, or credential/stream URL log strings observed |
-| Network loss/recovery during playback | **pending** — POC plays bundled assets only |
+| Network loss/recovery during playback | **pending** — playing real streams now, but network loss was not forced |
+| Search-result stream playback | **pass** — live anonymous search row tap resolved and played `Blinding Lights` (The Weeknd) through HLS AAC past the 1 MiB progressive cutoff; position/buffered/metadata advanced; a second row replaced the track; seeking, background/lock-screen, notification, and Stop verified; zero stream URL log strings |
 | Token persistence/sign-out | **pending** — account flow not implemented |
 | App upgrade preserving user data | **pending** — no persistent user data yet |
 

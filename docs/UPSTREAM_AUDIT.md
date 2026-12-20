@@ -91,6 +91,26 @@ manifest.
 3. No authentication in the slice: anonymous InnerTube search is enough to prove
    the pipeline without touching credentials or stream URLs.
 
+## Implemented extraction ledger (as of 2026-12-20)
+
+- `crates/ytm-core/src/model.rs` ← `ytm-rs/src/model.rs`; `egui` rect types
+  replaced with `UvRect`.
+- `crates/ytm-core/src/locale.rs` ← `ytm-rs/src/locale.rs` (unchanged data).
+- `crates/ytm-core/src/search.rs` ← anonymous search parts of
+  `ytm-rs/src/ytm.rs`; signed-in/library scope removed.
+- `crates/ytm-core/src/transport.rs` ← `ytm-rs/src/ytmapi.rs`; HTTP and state
+  persistence injected through `HttpTransport`/`StateStore`; signed-in/cookie
+  rotation/desktop paths omitted; added `post_inner`, `get_text`, and
+  `probe_range` helpers.
+- `crates/ytm-core/src/stream.rs` ← `ytm-rs/src/innertube.rs` and upstream
+  `hls_audio`/`hls_audio_playlist`/`visionos_hls`; adapted to the injectable
+  transport, added cut-off range probe and safe redaction/errors; video,
+  downloads, loudness, and signed-in Premium paths omitted.
+- `crates/ytm-core/src/playback.rs` is Android-boundary-specific, not copied
+  from upstream `backend.rs`.
+- Upstream `ytm-rs/src/stream.rs` (2,648 lines) is not ported: Android playback
+  is owned by the Kotlin Media3 service.
+
 ## Risks carried forward
 
 - Upstream `ytm.rs` couples parsing to app-level `backend` types; extraction needs a

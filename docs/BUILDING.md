@@ -293,7 +293,36 @@ adb -s HA1NT3H4 install -r app/build/android/app/outputs/apk/debug/app-debug.apk
 - The ~17.4 MB gap before `AndroidManifest.xml` is unchanged; the APK grew from
   45.15 MB to 45.35 MB for Media3 + assets + Kotlin service code.
 
-### 7. Earlier checks
+### 7. Anonymous search-result playback — debug APK (2026-12-20)
+
+Code: ytm-rs stream resolver adapted in `crates/ytm-core/src/stream.rs` with
+visionOS/IOS_PRODUCER clients and HLS AAC fallback; transport `get_text` /
+`probe_range` helpers; `PlaybackSource`/`PlayQueue` model; shared `ApiProvider`;
+search rows wired to `PlaybackResolver`; Kotlin `PlaybackService` plays
+progressive or HLS sources with per-source user agent; pinned
+`androidx.media3:media3-exoplayer-hls:1.11.0`.
+
+Same gate commands as section 6, then rebuild/install the debug APK with
+`frust build apk --debug --target-platform android-arm64`.
+
+- Results: fmt **pass**; host clippy **pass**, 0 warnings; tests **pass**
+  (ytm-core 40 unit + 8 search integration + 5 stream integration,
+  ytm_android 20 unit, 0 failed); NDK clippy **pass**, 0 warnings.
+- Gradle: **BUILD SUCCESSFUL in 1m 2s** (67 tasks).
+- Artifact: `app/build/android/app/outputs/apk/debug/app-debug.apk` —
+  45,542,157 bytes, SHA-256
+  `5d2ab805411dfeffbc68cf8afbde00b261991dae4022af063f8b5bda185b7d06`.
+- `adb install -r`: `Success`; live anonymous search for `blinding lights` and
+  row tap verified real HLS AAC playback, metadata/position/buffered updates,
+  notification/background/lock-screen controls, media-key pause/play/seek,
+  second-track replacement, and clean Stop. Logcat had no crash/ExoPlayer error
+  and zero `googlevideo`/`videoplayback`/`m3u8`/`sig=` strings.
+- Not exercised on device: direct progressive WebM/Opus (network applies the
+  1 MiB visionOS cutoff, so HLS was used; progressive path covered by fixtures)
+  and iOS Producer playback (fixture-only). Network loss during real playback
+  not forced.
+
+### 8. Earlier checks
 
 | Check | Result |
 |---|---|
