@@ -12,6 +12,13 @@
 > This project is independent and is not affiliated with, endorsed by, or
 > sponsored by YouTube or Google. It is under active development.
 
+## Screenshots
+
+<img src="screenshots/Screenshot_20261221_190137.jpg" alt="ss1" height="360">
+<img src="screenshots/Screenshot_20261221_190414.jpg" alt="ss1" height="360">
+<img src="screenshots/Screenshot_20261221_190529.jpg" alt="ss1" height="360">
+<img src="screenshots/Screenshot_20261221_190553.jpg" alt="ss1" height="360">
+
 ## Features
 
 - Real YouTube Music Google sign-in via Android WebView, `SAPISIDHASH` request
