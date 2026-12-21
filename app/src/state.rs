@@ -4,6 +4,7 @@ use std::rc::Rc;
 
 use frust::{BackFallback, ImageSource, RwSignal, Set, Update};
 
+use crate::auth::{AuthSession, AuthStatus};
 use crate::model::{Card, Track};
 use crate::playback::PlaybackResolver;
 use crate::player::Player;
@@ -87,6 +88,8 @@ pub struct AppState {
     pub(crate) search: Option<SearchSession>,
     /// Off-thread stream resolution task started by the root component.
     pub(crate) resolver: Option<PlaybackResolver>,
+    /// YouTube Music sign-in session started by the root component.
+    pub(crate) auth: Option<AuthSession>,
 }
 
 impl AppState {
@@ -118,19 +121,22 @@ impl AppState {
             back: None,
             search: None,
             resolver: None,
+            auth: None,
         }
     }
 
-    /// State with the real catalog/search and playback tasks attached.
+    /// State with the real catalog/search, playback, and auth tasks attached.
     pub(crate) fn with_sessions(
         search: SearchSession,
         player: Player,
         resolver: PlaybackResolver,
+        auth: AuthSession,
     ) -> Self {
         Self {
             player,
             search: Some(search),
             resolver: Some(resolver),
+            auth: Some(auth),
             ..Self::new()
         }
     }
@@ -196,6 +202,35 @@ impl AppState {
         self.query = query;
         if let Some(session) = self.search.as_ref() {
             session.set_query(&self.query);
+        }
+    }
+
+    /// Current YouTube Music sign-in status.
+    pub fn auth_status(&self) -> AuthStatus {
+        self.auth
+            .as_ref()
+            .map(AuthSession::status)
+            .unwrap_or(AuthStatus::SignedOut)
+    }
+
+    pub fn start_sign_in(&mut self) {
+        if let Some(auth) = self.auth.as_ref() {
+            auth.start_sign_in();
+        } else {
+            self.say("Sign-in session is not initialized.");
+        }
+    }
+
+    pub fn cancel_sign_in(&mut self) {
+        if let Some(auth) = self.auth.as_ref() {
+            auth.cancel_sign_in();
+        }
+    }
+
+    pub fn sign_out(&mut self) {
+        if let Some(auth) = self.auth.as_ref() {
+            auth.sign_out();
+            self.say("Signed out of YouTube Music.");
         }
     }
 

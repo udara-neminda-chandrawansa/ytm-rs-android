@@ -9,6 +9,7 @@
 //! dependencies. Authentication, signed-in library actions, podcast toggles,
 //! and desktop-only extraction paths are intentionally outside this slice.
 
+mod auth;
 mod catalog;
 mod error;
 mod locale;
@@ -18,6 +19,10 @@ mod search;
 mod store;
 mod stream;
 mod transport;
+
+pub use auth::{
+    AccountInfo, Session, logged_out, parse_account_info, parse_session_from_youtube_html, sha1_hex,
+};
 
 pub use catalog::{
     BrowseButton, CatalogPage, CollectionKind, CollectionPage, ExplorePage, HomePage, Mood,

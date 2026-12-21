@@ -7,6 +7,7 @@ pub mod state;
 pub mod ui;
 
 mod api;
+mod auth;
 mod playback;
 mod search;
 
@@ -27,8 +28,10 @@ impl Component for YtmApp {
         let api = api::ApiProvider::production();
         let playback = playback::PlaybackSession::start();
         let resolver = playback::PlaybackResolver::start(api.clone(), playback.command_sender());
-        let search = search::SearchSession::start_with_provider(api);
-        let mut state = AppState::with_sessions(search, player::Player::new(playback), resolver);
+        let search = search::SearchSession::start_with_provider(api.clone());
+        let auth = auth::AuthSession::start(api);
+        let mut state =
+            AppState::with_sessions(search, player::Player::new(playback), resolver, auth);
         state.wire_back();
         let tick = state.tick;
         frust::spawn_local_scoped(async move {
@@ -41,9 +44,12 @@ impl Component for YtmApp {
     }
 
     fn build(&self, state: &mut AppState) -> impl View<AppState> {
-        // Keep the presentation player in step with the authoritative Android
-        // media service snapshot (and subscribe this build to its signal).
+        // Keep the presentation player and auth state in step with their
+        // background tasks / Android services.
         state.player.sync();
+        if let Some(auth) = state.auth.as_ref() {
+            auth.sync();
+        }
         // Reading the signals subscribes this build to them.
         let _ = state.tick.get();
         let presses = state.back_presses.get();

@@ -414,6 +414,47 @@ Verification after Claude UI port (2026-12-21):
 | desktop preview `cargo run -p ytm_android` + X11 screenshot capture | Home/Explore/Library/Search/song-sheet rendered and live anonymous search returned real `blinding lights` rows; playback unavailable on desktop by design |
 | Android device smoke of new UI + repeat/shuffle controls | **pending** — requires reconnecting `HA1NT3H4` or another device |
 
+### Phase 6: YouTube Music sign-in (2026-12-21)
+
+- `crates/ytm-core/src/auth.rs`: extracted and adapted session handling from
+  upstream `ytm-rs` (`webmusic.rs` / `ytmapi.rs` / `ytm.rs`) — pure-Rust
+  RFC 3174 SHA-1, `Session` (redacted `Debug`, `SAPISIDHASH`/`SAPISID1PHASH`/
+  `SAPISID3PHASH` request signing, `.youtube.com` `Set-Cookie` rotation),
+  `AccountInfo`, `parse_session_from_youtube_html`, `parse_account_info`, and
+  `logged_out`.
+- `crates/ytm-core/src/transport.rs`: extended `Api` with injectable
+  `session_store`, `account()`, `is_signed_in()`, `sign_in()`, `sign_out()`,
+  `take_signed_out()`, `session_from_cookie()`, `rotate_cookies()`,
+  `call_signed_in()`, and `account_info()`.
+- `crates/ytm-core/tests/auth_flow.rs`: fixture tests covering cookie
+  validation, `SAPISIDHASH` headers, `Set-Cookie` rotation, `StateStore`
+  persistence, `logged_in == "0"` / `401` sign-out detection, and `sign_out()`.
+- Android Kotlin (`app/android/app/src/main/kotlin/dev/ytmrs/ytm_android/`):
+  - `SignInActivity.kt`: in-app WebView loading Google's YouTube Music login
+    flow (`ServiceLogin?service=youtube&continue=https%3A%2F%2Fmusic.youtube.com%2F`)
+    with `; wv` stripped from the UA, capturing `SAPISID`/`__Secure-1PAPISID`
+    cookies on landing at `music.youtube.com` without logging secrets.
+  - `SignInBridge.kt`: JNI bridge (`startSignIn`, `clearWebCookies`,
+    `nativeOnSignInResult`) and Android Keystore AES-256-GCM session
+    encryption (`saveSession`, `loadSession`, `clearSession`).
+  - `AndroidManifest.xml`: registered `SignInActivity` (`exported="false"`).
+- `app/src/auth.rs`, `app/src/api.rs`, `app/src/state.rs`, `app/src/lib.rs`,
+  `app/src/ui/pages.rs`: reactive `AuthSession` (`UseTask` + `RwSignal`),
+  `AndroidSessionStore` over Keystore, and Settings → Account UI
+  (`SignedOut`, `SigningIn`, `SignedIn`, `Error`, Sign out / Cancel / Try again).
+- Headless `Tester` test in `app/src/auth.rs` verifies Settings → Account
+  sign-in, cancel, cookie exchange, account name rendering, and sign-out.
+- Verification (2026-12-21):
+
+  | Command | Result |
+  |---|---|
+  | `cargo fmt --all -- --check` | pass |
+  | `cargo clippy --locked --workspace --all-targets -- -D warnings` | pass — 0 warnings |
+  | `cargo test --locked --workspace` | pass — ytm-core 46 unit + 11 integration (+1 tmp_probe); ytm_android 15 unit; 0 failed |
+  | `source scripts/android-env.sh && cargo ndk -t arm64-v8a --platform 29 clippy --locked --workspace --all-targets -- -D warnings` | pass — 0 warnings |
+  | `cd app && source ../scripts/android-env.sh && frust build apk --debug --target-platform android-arm64` | **BUILD SUCCESSFUL** in 35s; APK `app/build/android/app/outputs/apk/debug/app-debug.apk` (46,083,597 bytes) |
+  | Android device WebView sign-in smoke | **pending** — no device attached (`adb devices` empty) |
+
 ## Not done / limitations
 
 - **Claude UI Android device smoke pending**: the new shell/APK was built and

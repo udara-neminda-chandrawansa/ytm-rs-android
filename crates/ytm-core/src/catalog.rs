@@ -131,8 +131,8 @@ pub async fn home_more(api: &Api, token: &str) -> Result<HomePage, CoreError> {
 }
 
 fn parse_home(v: &Value, include_videos: bool) -> HomePage {
-    let sec = &v["contents"]["singleColumnBrowseResultsRenderer"]["tabs"][0]["tabRenderer"]
-        ["content"]["sectionListRenderer"];
+    let sec = &v["contents"]["singleColumnBrowseResultsRenderer"]["tabs"][0]["tabRenderer"]["content"]
+        ["sectionListRenderer"];
     let chips = arr(&sec["header"]["chipCloudRenderer"]["chips"])
         .iter()
         .map(|c| &c["chipCloudChipRenderer"])
@@ -146,9 +146,7 @@ fn parse_home(v: &Value, include_videos: bool) -> HomePage {
             };
             Some(Chip {
                 title: text(&c["text"])?,
-                params: ep["browseEndpoint"]["params"]
-                    .as_str()
-                    .map(str::to_owned),
+                params: ep["browseEndpoint"]["params"].as_str().map(str::to_owned),
                 selected,
             })
         })
@@ -164,14 +162,16 @@ fn parse_home(v: &Value, include_videos: bool) -> HomePage {
 
 /// Anonymous Explore: landing navigation/shelves plus grouped moods and genres.
 pub async fn explore(api: &Api) -> Result<ExplorePage, CoreError> {
-    let landing = api.call("browse", json!({ "browseId": "FEmusic_explore" })).await?;
+    let landing = api
+        .call("browse", json!({ "browseId": "FEmusic_explore" }))
+        .await?;
     let moods = moods(api).await?;
     Ok(parse_explore(&landing, moods))
 }
 
 fn parse_explore(v: &Value, moods: Vec<MoodGroup>) -> ExplorePage {
-    let sec = &v["contents"]["singleColumnBrowseResultsRenderer"]["tabs"][0]["tabRenderer"]
-        ["content"]["sectionListRenderer"];
+    let sec = &v["contents"]["singleColumnBrowseResultsRenderer"]["tabs"][0]["tabRenderer"]["content"]
+        ["sectionListRenderer"];
     let mut navigation = Vec::new();
     for s in arr(&sec["contents"]) {
         for item in arr(&s["gridRenderer"]["items"]) {
@@ -225,8 +225,8 @@ pub async fn moods(api: &Api) -> Result<Vec<MoodGroup>, CoreError> {
 }
 
 fn parse_moods(v: &Value) -> Vec<MoodGroup> {
-    let sec = &v["contents"]["singleColumnBrowseResultsRenderer"]["tabs"][0]["tabRenderer"]
-        ["content"]["sectionListRenderer"];
+    let sec = &v["contents"]["singleColumnBrowseResultsRenderer"]["tabs"][0]["tabRenderer"]["content"]
+        ["sectionListRenderer"];
     arr(&sec["contents"])
         .iter()
         .filter_map(|s| {
@@ -266,8 +266,8 @@ pub async fn mood(api: &Api, params: &str) -> Result<CatalogPage, CoreError> {
 }
 
 fn parse_mood(v: &Value) -> CatalogPage {
-    let sec = &v["contents"]["singleColumnBrowseResultsRenderer"]["tabs"][0]["tabRenderer"]
-        ["content"]["sectionListRenderer"];
+    let sec = &v["contents"]["singleColumnBrowseResultsRenderer"]["tabs"][0]["tabRenderer"]["content"]
+        ["sectionListRenderer"];
     CatalogPage {
         title: text(&v["header"]["musicHeaderRenderer"]["title"])
             .unwrap_or_else(|| "Moods & genres".into()),
@@ -298,13 +298,14 @@ pub async fn charts(api: &Api) -> Result<CatalogPage, CoreError> {
 }
 
 fn parse_charts(v: &Value) -> CatalogPage {
-    let sections = &v["contents"]["singleColumnBrowseResultsRenderer"]["tabs"][0]["tabRenderer"]
-        ["content"]["sectionListRenderer"]["contents"];
-    let title = text(&v["header"]["musicHeaderRenderer"]["title"]).unwrap_or_else(|| "Charts".into());
+    let sections = &v["contents"]["singleColumnBrowseResultsRenderer"]["tabs"][0]["tabRenderer"]["content"]
+        ["sectionListRenderer"]["contents"];
+    let title =
+        text(&v["header"]["musicHeaderRenderer"]["title"]).unwrap_or_else(|| "Charts".into());
     let subtitle = arr(sections).iter().find_map(|s| {
         text(
-            &s["musicShelfRenderer"]["subheaders"][0]["musicSideAlignedItemRenderer"]
-                ["startItems"][0]["musicSortFilterButtonRenderer"]["title"],
+            &s["musicShelfRenderer"]["subheaders"][0]["musicSideAlignedItemRenderer"]["startItems"]
+                [0]["musicSortFilterButtonRenderer"]["title"],
         )
     });
     let mut shelves = Vec::new();
@@ -410,17 +411,14 @@ fn chart_shelf(carousel: &Value) -> Option<Shelf> {
 /// UI shows whatever real shelves arrive instead of inventing album tiles.
 pub async fn new_releases(api: &Api) -> Result<CatalogPage, CoreError> {
     let v = api
-        .call(
-            "browse",
-            json!({ "browseId": "FEmusic_new_releases" }),
-        )
+        .call("browse", json!({ "browseId": "FEmusic_new_releases" }))
         .await?;
     Ok(parse_new_releases(&v))
 }
 
 fn parse_new_releases(v: &Value) -> CatalogPage {
-    let sections = &v["contents"]["singleColumnBrowseResultsRenderer"]["tabs"][0]["tabRenderer"]
-        ["content"]["sectionListRenderer"]["contents"];
+    let sections = &v["contents"]["singleColumnBrowseResultsRenderer"]["tabs"][0]["tabRenderer"]["content"]
+        ["sectionListRenderer"]["contents"];
     let title =
         text(&v["header"]["musicHeaderRenderer"]["title"]).unwrap_or_else(|| "New releases".into());
     let mut shelves = parse_shelves(arr(sections), true);
@@ -477,9 +475,7 @@ pub async fn playlist(api: &Api, id: &str) -> Result<CollectionPage, CoreError> 
 
 /// The next page of a playlist, using the token from the previous page.
 pub async fn playlist_more(api: &Api, token: &str) -> Result<PlaylistPage, CoreError> {
-    let v = api
-        .call("browse", json!({ "continuation": token }))
-        .await?;
+    let v = api.call("browse", json!({ "continuation": token })).await?;
     let (tracks, _ids, continuation) = playlist_continuation(&v).ok_or_else(|| {
         CoreError::Parse("YouTube Music returned an unexpected playlist page".into())
     })?;
@@ -500,8 +496,7 @@ fn collection_header(two: &Value) -> Option<&Value> {
     let c = &two["tabs"][0]["tabRenderer"]["content"]["sectionListRenderer"]["contents"][0];
     [
         &c["musicResponsiveHeaderRenderer"],
-        &c["musicEditablePlaylistDetailHeaderRenderer"]["header"]
-            ["musicResponsiveHeaderRenderer"],
+        &c["musicEditablePlaylistDetailHeaderRenderer"]["header"]["musicResponsiveHeaderRenderer"],
     ]
     .into_iter()
     .find(|h| !h.is_null())
@@ -630,7 +625,11 @@ fn parse_playlist(v: &Value, id: &str) -> Option<CollectionPage> {
     let owner = face["text"]["content"]
         .as_str()
         .map(str::to_owned)
-        .or_else(|| links(&h["straplineTextOne"]).first().map(|l| l.name.clone()));
+        .or_else(|| {
+            links(&h["straplineTextOne"])
+                .first()
+                .map(|l| l.name.clone())
+        });
     let subtitle = [Some(kind), owner, year]
         .into_iter()
         .flatten()
@@ -663,8 +662,8 @@ fn parse_artist(v: &Value, id: &str) -> Option<CollectionPage> {
         .find(|h| !h.is_null())?;
     let title = text(&h["title"])?;
     let sub = &h["subscriptionButton"]["subscribeButtonRenderer"];
-    let subscribers = text(&sub["subscriberCountText"])
-        .or_else(|| text(&sub["shortSubscriberCountText"]));
+    let subscribers =
+        text(&sub["subscriberCountText"]).or_else(|| text(&sub["shortSubscriberCountText"]));
     let monthly = text(&h["monthlyListenerCount"]);
     let mut details = Vec::new();
     if let Some(subscribers) = subscribers {
@@ -678,8 +677,10 @@ fn parse_artist(v: &Value, id: &str) -> Option<CollectionPage> {
     if let Some(monthly) = monthly {
         details.push(monthly);
     }
-    let sections = arr(&v["contents"]["singleColumnBrowseResultsRenderer"]["tabs"][0]
-        ["tabRenderer"]["content"]["sectionListRenderer"]["contents"]);
+    let sections = arr(
+        &v["contents"]["singleColumnBrowseResultsRenderer"]["tabs"][0]["tabRenderer"]["content"]["sectionListRenderer"]
+            ["contents"],
+    );
     let mut tracks = Vec::new();
     let mut shelves = Vec::new();
     let mut description = text(&h["description"]);
@@ -727,8 +728,8 @@ fn parse_artist(v: &Value, id: &str) -> Option<CollectionPage> {
 type ListPage = (Vec<Track>, Vec<Option<String>>, Option<String>);
 
 fn playlist_continuation(v: &Value) -> Option<ListPage> {
-    let items = &v["onResponseReceivedActions"][0]["appendContinuationItemsAction"]
-        ["continuationItems"];
+    let items =
+        &v["onResponseReceivedActions"][0]["appendContinuationItemsAction"]["continuationItems"];
     if !items.is_null() {
         return Some(list_page(arr(items)));
     }
@@ -793,9 +794,8 @@ fn shelf_with(s: &Value, include_videos: bool) -> Option<Shelf> {
     let own = page_type(&h["thumbnail"]["musicThumbnailRenderer"]["onTap"])
         == Some("MUSIC_PAGE_TYPE_USER_CHANNEL");
     // The speed dial opens Listen again from its More button, and sometimes from its title.
-    let listen_again = |ep: &Value| {
-        ep["browseEndpoint"]["browseId"].as_str() == Some("FEmusic_listen_again")
-    };
+    let listen_again =
+        |ep: &Value| ep["browseEndpoint"]["browseId"].as_str() == Some("FEmusic_listen_again");
     let speed_dial = own
         || listen_again(&h["moreContentButton"]["buttonRenderer"]["navigationEndpoint"])
         || listen_again(&h["title"]["runs"][0]["navigationEndpoint"]);
@@ -925,7 +925,7 @@ fn links(v: &Value) -> Vec<Link> {
 }
 
 fn is_year(s: &str) -> bool {
-    s.get(..4).is_some_and(|y| y.bytes().all(|b| b.is_ascii_digit()))
+    s.get(..4)
+        .is_some_and(|y| y.bytes().all(|b| b.is_ascii_digit()))
         && matches!(&s[4..], "" | "年" | "년")
 }
-

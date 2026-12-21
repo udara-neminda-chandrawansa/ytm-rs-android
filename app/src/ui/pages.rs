@@ -8,6 +8,7 @@ use frust_material::switch;
 
 use super::theme;
 use super::widgets::*;
+use crate::auth::AuthStatus;
 use crate::model::{Card, CardKind};
 use crate::state::AppState;
 
@@ -78,15 +79,74 @@ fn setting(title: &str, detail: &str, on: bool, set: fn(&mut AppState, bool)) ->
     ))
 }
 
+fn account_section(s: &AppState) -> Node {
+    let body = match s.auth_status() {
+        AuthStatus::SignedOut => any(column()
+            .cross_axis(CrossAxisAlignment::Stretch)
+            .gap(10.0)
+            .child(
+                label(
+                    "Sign in with your Google account to use your YouTube Music session.",
+                    13.0,
+                    theme::TEXT_DIM,
+                )
+                .max_lines(2),
+            )
+            .child(centered(pill("Sign in with Google", true, |s| {
+                s.start_sign_in();
+            })))),
+        AuthStatus::SigningIn => any(column()
+            .cross_axis(CrossAxisAlignment::Stretch)
+            .gap(10.0)
+            .child(
+                label(
+                    "Signing in with Google… complete login in the browser view.",
+                    13.0,
+                    theme::TEXT_DIM,
+                )
+                .max_lines(2),
+            )
+            .child(centered(pill("Cancel sign-in", false, |s| {
+                s.cancel_sign_in();
+            })))),
+        AuthStatus::SignedIn(info) => {
+            let display_name = info
+                .name
+                .as_deref()
+                .filter(|n| !n.is_empty())
+                .unwrap_or("YouTube Music account");
+            any(row()
+                .cross_axis(CrossAxisAlignment::Center)
+                .gap(12.0)
+                .flex(
+                    1,
+                    column()
+                        .child(bold(display_name.to_owned(), 15.0, theme::TEXT))
+                        .child(label("Signed in", 12.0, theme::TEXT_DIM))
+                        .gap(3.0),
+                )
+                .child(pill("Sign out", false, |s| {
+                    s.sign_out();
+                })))
+        }
+        AuthStatus::Error(err) => any(column()
+            .cross_axis(CrossAxisAlignment::Stretch)
+            .gap(10.0)
+            .child(label(err, 13.0, theme::RED).max_lines(3))
+            .child(centered(pill("Try again", true, |s| {
+                s.start_sign_in();
+            })))),
+    };
+    any(Padding(EdgeInsets::symmetric(GUTTER, 8.0), body))
+}
+
 pub fn settings(s: &mut AppState) -> Node {
     any(scroll_view(
         column()
             .cross_axis(CrossAxisAlignment::Stretch)
             .child(back_bar("Settings"))
             .child(heading("Account", None))
-            .child(centered(pill("Sign in with Google", true, |s| {
-                s.say("Sign-in needs the ytm-rs backend, not connected yet.")
-            })))
+            .child(account_section(s))
             .child(heading("Playback", None))
             .child(setting(
                 "Skip non-music parts",

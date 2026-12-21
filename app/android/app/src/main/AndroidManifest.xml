@@ -34,6 +34,12 @@
             </intent-filter>
         </activity>
 
+        <activity
+            android:name=".SignInActivity"
+            android:exported="false"
+            android:configChanges="orientation|screenSize|screenLayout|smallestScreenSize|keyboard|keyboardHidden"
+            android:theme="@style/FrustAppTheme" />
+
         <!-- Authoritative Media3 playback owner for the playback proof of concept. -->
         <service
             android:name=".PlaybackService"

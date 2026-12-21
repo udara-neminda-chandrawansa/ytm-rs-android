@@ -16,9 +16,12 @@ use std::time::{Duration, SystemTime, UNIX_EPOCH};
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 
+use crate::auth::{
+    AccountInfo, Session, logged_out, parse_account_info, parse_session_from_youtube_html,
+};
 use crate::error::CoreError;
 use crate::locale::Locale;
-use crate::store::StateStore;
+use crate::store::{MemoryStore, StateStore};
 
 const ORIGIN: &str = "https://music.youtube.com";
 /// Used until the live version is read from music.youtube.com.
@@ -270,11 +273,17 @@ enum PageFetchError {
     Other(CoreError),
 }
 
-/// Anonymous InnerTube API client used by the portable catalog slice.
+/// InnerTube API client used by the portable catalog and auth slices.
 pub struct Api {
     transport: Arc<dyn HttpTransport>,
     store: Arc<dyn StateStore>,
+    session_store: Arc<dyn StateStore>,
     web: tokio::sync::Mutex<Option<WebState>>,
+    account: RwLock<Option<Arc<Session>>>,
+    /// Changes on each sign-in or sign-out so in-flight requests can be told apart.
+    epoch: AtomicU64,
+    /// Set when a signed-in request returns 401 or `logged_in == "0"`.
+    signed_out: AtomicBool,
     /// YouTube's Restricted Mode, asked for in every request.
     restricted: AtomicBool,
     /// Whether music.youtube.com reported this region as unsupported.
@@ -286,29 +295,187 @@ pub struct Api {
 }
 
 impl Api {
-    /// Build the production anonymous client around the reqwest/rustls transport.
+    /// Build the production client around the reqwest/rustls transport.
     ///
     /// `store` holds only the public anonymous web-client cache (client version and
     /// visitor ID), never credentials.
     pub fn new(store: Arc<dyn StateStore>) -> Result<Self, CoreError> {
+        Self::with_stores(store, Arc::new(MemoryStore::new()))
+    }
+
+    /// Build the production client with separate stores for the public web cache
+    /// and the signed-in session.
+    pub fn with_stores(
+        store: Arc<dyn StateStore>,
+        session_store: Arc<dyn StateStore>,
+    ) -> Result<Self, CoreError> {
         let transport: Arc<dyn HttpTransport> = Arc::new(ReqwestTransport::new()?);
-        Ok(Self::with_transport(transport, store))
+        Ok(Self::with_transport_and_stores(
+            transport,
+            store,
+            session_store,
+        ))
     }
 
     /// Build around injected HTTP and storage seams (fixture tests, custom hosts).
     pub fn with_transport(transport: Arc<dyn HttpTransport>, store: Arc<dyn StateStore>) -> Self {
+        Self::with_transport_and_stores(transport, store, Arc::new(MemoryStore::new()))
+    }
+
+    /// Build around injected HTTP, web-cache, and session-storage seams.
+    pub fn with_transport_and_stores(
+        transport: Arc<dyn HttpTransport>,
+        store: Arc<dyn StateStore>,
+        session_store: Arc<dyn StateStore>,
+    ) -> Self {
         let cached = store
             .load()
             .and_then(|bytes| serde_json::from_slice::<WebState>(&bytes).ok());
+        let saved_session = session_store
+            .load()
+            .and_then(|bytes| serde_json::from_slice::<Session>(&bytes).ok())
+            .filter(Session::has_auth_cookie)
+            .map(Arc::new);
         Self {
             transport,
             store,
+            session_store,
             web: tokio::sync::Mutex::new(cached),
+            account: RwLock::new(saved_session),
+            epoch: AtomicU64::new(0),
+            signed_out: AtomicBool::new(false),
             restricted: AtomicBool::new(false),
             region_unavailable: AtomicBool::new(false),
             failed_at: AtomicU64::new(0),
             locale: RwLock::new(Locale::default()),
         }
+    }
+
+    /// Currently signed-in session, if any.
+    pub fn account(&self) -> Option<Arc<Session>> {
+        self.account
+            .read()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+            .clone()
+    }
+
+    pub fn is_signed_in(&self) -> bool {
+        self.account().is_some()
+    }
+
+    pub fn epoch(&self) -> u64 {
+        self.epoch.load(Relaxed)
+    }
+
+    /// Save and activate a signed-in session.
+    pub fn sign_in(&self, session: Session) {
+        if let Ok(bytes) = serde_json::to_vec(&session) {
+            self.session_store.save(&bytes);
+        }
+        *self
+            .account
+            .write()
+            .unwrap_or_else(std::sync::PoisonError::into_inner) = Some(Arc::new(session));
+        self.signed_out.store(false, Relaxed);
+        self.epoch.fetch_add(1, Relaxed);
+    }
+
+    /// Clear the signed-in session from memory and the session store.
+    pub fn sign_out(&self) {
+        self.session_store.save(b"");
+        *self
+            .account
+            .write()
+            .unwrap_or_else(std::sync::PoisonError::into_inner) = None;
+        self.signed_out.store(false, Relaxed);
+        self.epoch.fetch_add(1, Relaxed);
+    }
+
+    /// Returns `true` once if a signed-in request was rejected as signed out.
+    pub fn take_signed_out(&self) -> bool {
+        self.signed_out.swap(false, Relaxed)
+    }
+
+    fn keep_rotated_cookies(&self, used: &Session, set_cookies: &[String]) {
+        if set_cookies.is_empty() {
+            return;
+        }
+        let year = 1970 + unix_secs() / 31_556_952;
+        let mut slot = self
+            .account
+            .write()
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
+        let Some(current) = slot.as_ref() else {
+            return;
+        };
+        if current.cookie != used.cookie {
+            return;
+        }
+        if let Some(updated) = current.updated(set_cookies.iter().map(String::as_str), year) {
+            if let Ok(bytes) = serde_json::to_vec(&updated) {
+                self.session_store.save(&bytes);
+            }
+            *slot = Some(Arc::new(updated));
+        }
+    }
+
+    /// Validate captured cookies against youtube.com and extract session metadata.
+    pub async fn session_from_cookie(&self, cookie: &str) -> Result<Session, CoreError> {
+        let headers = vec![
+            ("User-Agent".into(), USER_AGENT.into()),
+            ("Cookie".into(), cookie.to_owned()),
+        ];
+        let resp = self
+            .transport
+            .get_text(
+                "https://www.youtube.com/results?search_query=".into(),
+                headers,
+            )
+            .await?;
+        if !(200..300).contains(&resp.status) {
+            return Err(AttemptError::from_status(resp.status).error);
+        }
+        let year = 1970 + unix_secs() / 31_556_952;
+        parse_session_from_youtube_html(cookie, &resp.body, &resp.set_cookie, year)
+    }
+
+    /// Ask Google for fresh session cookies, as an open YouTube tab does.
+    pub async fn rotate_cookies(&self) -> Result<(), CoreError> {
+        let Some(account) = self.account() else {
+            return Ok(());
+        };
+        const ACCOUNTS: &str = "https://accounts.youtube.com";
+        let headers = vec![
+            ("User-Agent".into(), USER_AGENT.into()),
+            ("Origin".into(), ACCOUNTS.into()),
+            ("Content-Type".into(), "application/json".into()),
+            ("Cookie".into(), account.cookie.clone()),
+        ];
+        let resp = self
+            .transport
+            .post_json(
+                format!("{ACCOUNTS}/RotateCookies"),
+                headers,
+                json!([000, "-0000000000000000000"]),
+            )
+            .await?;
+        if resp.status == 401 {
+            self.signed_out.store(true, Relaxed);
+            return Err(CoreError::Unauthorized);
+        }
+        if !(200..300).contains(&resp.status) {
+            return Err(AttemptError::from_status(resp.status).error);
+        }
+        self.keep_rotated_cookies(&account, &resp.set_cookie);
+        Ok(())
+    }
+
+    /// Fetch the signed-in account name and avatar URL via `account/account_menu`.
+    pub async fn account_info(&self) -> Result<AccountInfo, CoreError> {
+        let v = self
+            .call_signed_in("account/account_menu", json!({}))
+            .await?;
+        parse_account_info(&v)
     }
 
     /// Restricted Mode: YouTube leaves out explicit songs and what else it finds mature.
@@ -427,7 +594,28 @@ impl Api {
     /// POST `body` to `/youtubei/v1/<endpoint>` anonymously, retrying transient refusals
     /// with the same backoff cadence as upstream.
     pub(crate) async fn call(&self, endpoint: &str, body: Value) -> Result<Value, CoreError> {
-        let mut attempt = self.call_once(endpoint, &body, false).await;
+        self.call_with_auth(endpoint, body, false).await
+    }
+
+    /// POST `body` to `/youtubei/v1/<endpoint>` as the signed-in account.
+    pub async fn call_signed_in(&self, endpoint: &str, body: Value) -> Result<Value, CoreError> {
+        if self.account().is_none() {
+            return Err(CoreError::Unauthorized);
+        }
+        self.call_with_auth(endpoint, body, true).await
+    }
+
+    /// POST `body` to `/youtubei/v1/<endpoint>`, optionally using the signed-in account.
+    pub(crate) async fn call_with_auth(
+        &self,
+        endpoint: &str,
+        body: Value,
+        auth: bool,
+    ) -> Result<Value, CoreError> {
+        let account = if auth { self.account() } else { None };
+        let mut attempt = self
+            .call_once(endpoint, &body, account.as_deref(), false)
+            .await;
         for (i, wait) in [500u64, 1_500, 3_000].into_iter().enumerate() {
             attempt = match attempt {
                 Ok(v) => return Ok(v),
@@ -435,10 +623,11 @@ impl Api {
                     if !err.retryable {
                         return Err(err.error);
                     }
-                    // Read the page fresh on stale-looking (400) answers and the final try.
                     let fresh = err.stale || i == 2;
                     tokio::time::sleep(Duration::from_millis(wait + unix_millis() % 300)).await;
-                    self.call_once(endpoint, &body, fresh).await
+                    let account = if auth { self.account() } else { None };
+                    self.call_once(endpoint, &body, account.as_deref(), fresh)
+                        .await
                 }
             };
         }
@@ -490,9 +679,10 @@ impl Api {
         &self,
         endpoint: &str,
         body: &Value,
+        account: Option<&Session>,
         fresh: bool,
     ) -> Result<Value, AttemptError> {
-        let web = self.web(fresh).await.map_err(|e| {
+        let mut web = self.web(fresh).await.map_err(|e| {
             // A metadata read that failed before the request is not retried here;
             // only an anonymous POST timeout/refusal gets the backoff loop.
             AttemptError::new(e, false)
@@ -502,6 +692,9 @@ impl Api {
                 CoreError::Unavailable(REGION_MESSAGE.into()),
                 false,
             ));
+        }
+        if let Some(visitor) = account.and_then(|a| a.visitor_data.as_ref()) {
+            web.visitor_data = visitor.clone();
         }
         let mut payload = body.clone();
         let shared = self.locale();
@@ -533,10 +726,18 @@ impl Api {
             ("Referer".into(), ORIGIN.into()),
             ("X-YouTube-Client-Name".into(), "67".into()),
             ("X-YouTube-Client-Version".into(), web.version.clone()),
-            ("Cookie".into(), CONSENT.into()),
         ];
         if !web.visitor_data.is_empty() {
             headers.push(("X-Goog-Visitor-Id".into(), web.visitor_data.clone()));
+        }
+        match account {
+            Some(session) => {
+                let auth_headers = session
+                    .sign_headers(ORIGIN, unix_secs())
+                    .map_err(|e| AttemptError::new(e, false))?;
+                headers.extend(auth_headers);
+            }
+            None => headers.push(("Cookie".into(), CONSENT.into())),
         }
         let url = format!("{ORIGIN}/youtubei/v1/{endpoint}?prettyPrint=false");
         let resp = self
@@ -544,15 +745,26 @@ impl Api {
             .post_json(url, headers, payload)
             .await
             .map_err(AttemptError::from_transport)?;
+        if let Some(session) = account {
+            self.keep_rotated_cookies(session, &resp.set_cookie);
+        }
         if !(200..300).contains(&resp.status) {
+            if account.is_some() && resp.status == 401 {
+                self.signed_out.store(true, Relaxed);
+            }
             return Err(AttemptError::from_status(resp.status));
         }
-        serde_json::from_str(&resp.body).map_err(|_| {
+        let value: Value = serde_json::from_str(&resp.body).map_err(|_| {
             AttemptError::new(
                 CoreError::Parse("YouTube Music returned an invalid response".into()),
                 false,
             )
-        })
+        })?;
+        if account.is_some() && logged_out(&value) {
+            self.signed_out.store(true, Relaxed);
+            return Err(AttemptError::new(CoreError::Unauthorized, false));
+        }
+        Ok(value)
     }
 }
 

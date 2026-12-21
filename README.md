@@ -14,6 +14,9 @@
 
 ## Features
 
+- Real YouTube Music Google sign-in via Android WebView, `SAPISIDHASH` request
+  signing, cookie rotation, and Keystore-backed session persistence (host-tested
+  and APK-built; Android device smoke pending).
 - Anonymous catalog search with debounced requests, continuation paging, retry,
   and app-private caching.
 - Real search-result playback through a Rust stream adapter and Android Media3.
@@ -111,7 +114,7 @@ must not be printed or committed.
 
 - The M3E Canvas design export and screenshots are not yet present.
 - The latest Claude UI shell needs Android device smoke testing.
-- Sign-in, lyrics, downloads, radio, queue insertion, and Listen Together
+- Lyrics, downloads, radio, queue insertion, and Listen Together
   contain placeholders rather than connected implementations.
 - Release signing is not configured in this repository.
 

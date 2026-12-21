@@ -45,7 +45,7 @@ impl ApiProvider {
 }
 
 fn open_api() -> Result<Api, CoreError> {
-    let store: Arc<dyn StateStore> = match frust::paths::data_dir() {
+    let web_store: Arc<dyn StateStore> = match frust::paths::data_dir() {
         Some(base) => {
             let dir = base.join("ytm-android");
             if std::fs::create_dir_all(&dir).is_ok() {
@@ -56,5 +56,27 @@ fn open_api() -> Result<Api, CoreError> {
         }
         None => Arc::new(MemoryStore::new()),
     };
-    Api::new(store)
+    let session_store = open_session_store();
+    Api::with_stores(web_store, session_store)
+}
+
+fn open_session_store() -> Arc<dyn StateStore> {
+    #[cfg(target_os = "android")]
+    {
+        Arc::new(crate::auth::android::AndroidSessionStore)
+    }
+    #[cfg(not(target_os = "android"))]
+    {
+        match frust::paths::data_dir() {
+            Some(base) => {
+                let dir = base.join("ytm-android");
+                if std::fs::create_dir_all(&dir).is_ok() {
+                    Arc::new(FileStore::new(dir.join("account-session.json")))
+                } else {
+                    Arc::new(MemoryStore::new())
+                }
+            }
+            None => Arc::new(MemoryStore::new()),
+        }
+    }
 }
