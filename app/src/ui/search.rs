@@ -1,13 +1,14 @@
 use frust::{
-    AsyncValue, CrossAxisAlignment, EdgeInsets, Padding, any, column, container, icon, row,
-    scroll_view, text_input,
+    AsyncValue, CrossAxisAlignment, EdgeInsets, Padding, SizedBox, any, column, container, icon,
+    row, scroll_view, text_input,
 };
 use frust_material::{ProgressValue, linear_progress};
-use ytm_core::{SearchPage, Track as CoreTrack};
+use ytm_core::{Card as CoreCard, SearchPage, Target, Track as CoreTrack};
 
 use super::widgets::*;
 use super::{icons, theme};
-use crate::model::{Track, clock};
+use crate::collection::CollectionRoute;
+use crate::model::{Card, CardKind, Track, clock};
 use crate::state::{AppState, SearchFilter};
 
 fn field(s: &mut AppState) -> Node {
@@ -170,6 +171,7 @@ fn notice_line(text: String, color: frust::Color) -> Node {
 fn results(
     s: &mut AppState,
     page: &SearchPage,
+    filter: SearchFilter,
     resolving: Option<(String, String)>,
     resolve_error: Option<String>,
 ) -> Vec<Node> {
@@ -199,6 +201,10 @@ fn results(
             theme::RED,
         ));
     }
+    let cards = card_results(s, &page.cards, filter);
+    if !cards.is_empty() {
+        nodes.push(strip(cards, 12.0));
+    }
     for track in &page.tracks {
         let selected = current_id.as_deref() == Some(track.id.as_str())
             || resolving_id == Some(track.id.as_str());
@@ -224,8 +230,70 @@ fn filtered_tracks(page: &SearchPage, filter: SearchFilter) -> Vec<CoreTrack> {
     }
 }
 
+fn ui_card(card: &CoreCard) -> Option<(Card, CollectionRoute)> {
+    let (kind, route) = match &card.target {
+        Target::Album(id) => (CardKind::Album, CollectionRoute::Album(id.clone())),
+        Target::Playlist(id) => (CardKind::Playlist, CollectionRoute::Playlist(id.clone())),
+        Target::Artist(id) => (CardKind::Artist, CollectionRoute::Artist(id.clone())),
+        Target::Song(_) => return None,
+    };
+    Some((
+        Card {
+            id: match &card.target {
+                Target::Album(id) | Target::Playlist(id) | Target::Artist(id) => id.clone(),
+                Target::Song(track) => track.id.clone(),
+            },
+            title: card.title.clone(),
+            subtitle: card.subtitle.clone(),
+            kind,
+        },
+        route,
+    ))
+}
+
+fn card_results(s: &mut AppState, cards: &[CoreCard], filter: SearchFilter) -> Vec<Node> {
+    cards
+        .iter()
+        .filter_map(ui_card)
+        .filter(|(card, _)| match filter {
+            SearchFilter::All => true,
+            SearchFilter::Albums => card.kind == CardKind::Album,
+            SearchFilter::Artists => card.kind == CardKind::Artist,
+            SearchFilter::Playlists => card.kind == CardKind::Playlist,
+            SearchFilter::Songs => false,
+        })
+        .map(|(card, route)| {
+            let target = card.clone();
+            tap(
+                SizedBox(Some(148.0), None).child(
+                    column()
+                        .child(art_view(
+                            s.art(&target.title),
+                            148.0,
+                            if target.kind == CardKind::Artist {
+                                74.0
+                            } else {
+                                8.0
+                            },
+                        ))
+                        .child(gap(8.0))
+                        .child(bold(target.title.clone(), 13.0, theme::TEXT))
+                        .child(label(target.subtitle.clone(), 12.0, theme::TEXT_DIM))
+                        .cross_axis(if target.kind == CardKind::Artist {
+                            CrossAxisAlignment::Center
+                        } else {
+                            CrossAxisAlignment::Start
+                        }),
+                ),
+                move |s| s.open_collection(route.clone()),
+            )
+        })
+        .collect()
+}
+
 pub fn view(s: &mut AppState) -> Node {
     use SearchFilter as F;
+    use ytm_core::Filter as CoreFilter;
     let filters = [
         (F::All, "All"),
         (F::Songs, "Songs"),
@@ -234,7 +302,21 @@ pub fn view(s: &mut AppState) -> Node {
         (F::Playlists, "Playlists"),
     ]
     .into_iter()
-    .map(|(f, name)| pill(name, s.filter == f, move |s| s.filter = f))
+    .map(|(f, name)| {
+        pill(name, s.filter == f, move |s| {
+            s.filter = f;
+            if let Some(session) = s.search.as_ref() {
+                let filter = match f {
+                    F::All => None,
+                    F::Songs => Some(CoreFilter::Songs),
+                    F::Albums => Some(CoreFilter::Albums),
+                    F::Artists => Some(CoreFilter::Artists),
+                    F::Playlists => Some(CoreFilter::Playlists),
+                };
+                session.set_filter(filter);
+            }
+        })
+    })
     .collect();
     let mut col = column()
         .cross_axis(CrossAxisAlignment::Stretch)
@@ -281,8 +363,8 @@ pub fn view(s: &mut AppState) -> Node {
         AsyncValue::Idle => {
             col = col.child(prompt(s));
         }
-        AsyncValue::Loading(Some(page)) if loading_more && !page.tracks.is_empty() => {
-            for node in results(s, &page, resolving.clone(), resolve_error.clone()) {
+        AsyncValue::Loading(Some(page)) if loading_more => {
+            for node in results(s, &page, s.filter, resolving.clone(), resolve_error.clone()) {
                 col = col.child(node);
             }
             col = col.child(any(Padding(
@@ -316,17 +398,27 @@ pub fn view(s: &mut AppState) -> Node {
         }
         AsyncValue::Ready(page) => {
             let tracks = filtered_tracks(&page, s.filter);
-            if tracks.is_empty() {
+            let cards = card_results(s, &page.cards, s.filter);
+            if tracks.is_empty() && cards.is_empty() {
                 let message = match s.filter {
                     F::All | F::Songs => {
                         format!("No songs found for \"{}\".", s.query.trim())
                     }
                     F::Albums | F::Artists | F::Playlists => {
-                        "Album, artist and playlist search isn't connected yet.".to_string()
+                        format!(
+                            "No {} found for \"{}\".",
+                            match s.filter {
+                                F::Albums => "albums",
+                                F::Artists => "artists",
+                                F::Playlists => "playlists",
+                                _ => "results",
+                            },
+                            s.query.trim()
+                        )
                     }
                 };
                 col = col.child(notice_line(message, theme::TEXT_DIM));
-                if (s.filter == F::All || s.filter == F::Songs) && page.continuation.is_some() {
+                if page.continuation.is_some() {
                     col = col.child(any(Padding(
                         EdgeInsets::symmetric(GUTTER, 8.0),
                         row().child(pill("Load more", false, |s| {
@@ -339,9 +431,10 @@ pub fn view(s: &mut AppState) -> Node {
             } else {
                 let page = SearchPage {
                     tracks,
+                    cards: page.cards,
                     continuation: page.continuation,
                 };
-                for node in results(s, &page, resolving, resolve_error) {
+                for node in results(s, &page, s.filter, resolving, resolve_error) {
                     col = col.child(node);
                 }
             }

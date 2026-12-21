@@ -11,9 +11,10 @@ use super::home;
 use super::theme;
 use super::widgets::*;
 use crate::auth::AuthStatus;
+use crate::collection::CollectionRoute;
 use crate::explore::CatalogRoute;
 use crate::home::ui_shelf;
-use crate::model::{Card, CardKind};
+use crate::model::{Card, CardKind, Track};
 use crate::state::AppState;
 
 pub fn collection(s: &mut AppState, card: &Card) -> Node {
@@ -133,6 +134,97 @@ pub fn catalog(s: &mut AppState, route: &CatalogRoute) -> Node {
         }
     }
     any(scroll_view(col.child(gap(24.0))))
+}
+
+pub fn core_collection(s: &mut AppState, route: &CollectionRoute) -> Node {
+    let mut col = column()
+        .cross_axis(CrossAxisAlignment::Stretch)
+        .child(back_bar(route.title()));
+    let Some(session) = s.collection.as_ref() else {
+        col = col.child(Padding(
+            EdgeInsets::symmetric(GUTTER, 16.0),
+            label("Collection is unavailable.", 13.0, theme::TEXT_DIM),
+        ));
+        return any(scroll_view(col.child(gap(24.0))));
+    };
+    match session.state() {
+        AsyncValue::Idle | AsyncValue::Loading(None) => {
+            col = col
+                .child(any(Padding(
+                    EdgeInsets::symmetric(GUTTER, 16.0),
+                    linear_progress(ProgressValue::Indeterminate),
+                )))
+                .child(Padding(
+                    EdgeInsets::symmetric(GUTTER, 8.0),
+                    label("Loading collection…", 13.0, theme::TEXT_DIM),
+                ));
+        }
+        AsyncValue::Loading(Some(page)) => {
+            col = render_collection(s, col, &page);
+        }
+        AsyncValue::Error(err) => {
+            col = col
+                .child(Padding(
+                    EdgeInsets::symmetric(GUTTER, 16.0),
+                    label("Collection failed", 15.0, theme::RED),
+                ))
+                .child(Padding(
+                    EdgeInsets::symmetric(GUTTER, 8.0),
+                    label(err.to_string(), 13.0, theme::TEXT_DIM).max_lines(3),
+                ))
+                .child(Padding(
+                    EdgeInsets::symmetric(GUTTER, 8.0),
+                    pill("Retry", false, |s| {
+                        if let Some(session) = s.collection.as_ref() {
+                            session.retry();
+                        }
+                    }),
+                ));
+        }
+        AsyncValue::Ready(page) => {
+            col = render_collection(s, col, &page);
+        }
+    }
+    any(scroll_view(col.child(gap(24.0))))
+}
+
+fn render_collection(
+    s: &mut AppState,
+    mut col: frust::FlexView<AppState>,
+    page: &ytm_core::CollectionPage,
+) -> frust::FlexView<AppState> {
+    col = col
+        .child(gap(14.0))
+        .child(centered(bold(page.title.clone(), 22.0, theme::TEXT)))
+        .child(centered(label(
+            page.subtitle.clone(),
+            13.0,
+            theme::TEXT_DIM,
+        )))
+        .child(gap(14.0));
+    let tracks: Vec<Track> = page.tracks.iter().map(crate::home::ui_track).collect();
+    for i in 0..tracks.len() {
+        col = col.child(Padding(
+            EdgeInsets::symmetric(GUTTER, 4.0),
+            song_row(s, &tracks, i),
+        ));
+    }
+    for shelf in page.shelves.iter().filter_map(ui_shelf) {
+        for node in super::home::shelves(s, vec![shelf]) {
+            col = col.child(node);
+        }
+    }
+    if page.continuation.is_some() {
+        col = col.child(Padding(
+            EdgeInsets::symmetric(GUTTER, 10.0),
+            pill("Load more", false, |s| {
+                if let Some(session) = s.collection.as_ref() {
+                    session.load_more();
+                }
+            }),
+        ));
+    }
+    col
 }
 
 fn setting(title: &str, detail: &str, on: bool, set: fn(&mut AppState, bool)) -> Node {

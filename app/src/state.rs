@@ -5,6 +5,7 @@ use std::rc::Rc;
 use frust::{BackFallback, ImageSource, RwSignal, Set, Update};
 
 use crate::auth::{AuthSession, AuthStatus};
+use crate::collection::{CollectionRoute, CollectionSession};
 use crate::explore::{CatalogRoute, ExploreSession};
 use crate::home::HomeSession;
 use crate::model::{Card, Track};
@@ -56,6 +57,7 @@ pub enum NowView {
 #[derive(Clone, Debug, PartialEq)]
 pub enum Page {
     Collection(Card),
+    CoreCollection(CollectionRoute),
     Catalog(CatalogRoute),
     Settings,
     Together,
@@ -97,6 +99,7 @@ pub struct AppState {
     pub(crate) home: Option<HomeSession>,
     /// Real catalog Explore landing and detail session.
     pub(crate) explore: Option<ExploreSession>,
+    pub(crate) collection: Option<CollectionSession>,
 }
 
 impl AppState {
@@ -131,6 +134,7 @@ impl AppState {
             auth: None,
             home: None,
             explore: None,
+            collection: None,
         }
     }
 
@@ -142,6 +146,7 @@ impl AppState {
         auth: AuthSession,
         home: Option<HomeSession>,
         explore: Option<ExploreSession>,
+        collection: Option<CollectionSession>,
     ) -> Self {
         Self {
             player,
@@ -150,6 +155,7 @@ impl AppState {
             auth: Some(auth),
             home,
             explore,
+            collection,
             ..Self::new()
         }
     }
@@ -183,6 +189,13 @@ impl AppState {
             session.open_catalog(route.clone());
         }
         self.open(Page::Catalog(route));
+    }
+
+    pub fn open_collection(&mut self, route: CollectionRoute) {
+        if let Some(session) = self.collection.as_ref() {
+            session.open(route.clone());
+        }
+        self.open(Page::CoreCollection(route));
     }
 
     /// One step back: sheet, then page, then search text, then the Home tab.

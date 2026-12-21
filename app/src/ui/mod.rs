@@ -131,6 +131,7 @@ pub fn root(s: &mut AppState) -> Root {
     let screen = match &page {
         Some(Page::NowPlaying) => now_playing::view(s),
         Some(Page::Collection(card)) => pages::collection(s, card),
+        Some(Page::CoreCollection(route)) => pages::core_collection(s, route),
         Some(Page::Catalog(route)) => pages::catalog(s, route),
         Some(Page::Settings) => pages::settings(s),
         Some(Page::Together) => pages::together(s),

@@ -13,7 +13,10 @@ use std::rc::Rc;
 use std::time::Duration;
 
 use frust::{AsyncValue, Get, GetUntracked, UseTask, use_task};
-use ytm_core::{CoreError, SearchPage, Track, search_more, search_songs_page};
+use ytm_core::{
+    Card, CoreError, Filter as CoreFilter, SearchPage, Track, search_filtered_more,
+    search_filtered_page, search_more, search_songs_page,
+};
 
 use crate::api::ApiProvider;
 
@@ -26,19 +29,26 @@ pub const SEARCH_DEBOUNCE: Duration = Duration::from_millis(300);
 enum SearchRequest {
     /// First page for a trimmed query. An empty query returns an empty page
     /// without touching the network.
-    Query(String),
-    /// Next page appended to the previous page's tracks.
+    Query {
+        query: String,
+        filter: CoreFilter,
+        all: bool,
+    },
+    /// Next page appended to the previous page's tracks/cards.
     More {
         query: String,
         token: String,
         previous: Vec<Track>,
+        previous_cards: Vec<Card>,
+        filter: CoreFilter,
+        all: bool,
     },
 }
 
 impl SearchRequest {
     fn query(&self) -> &str {
         match self {
-            SearchRequest::Query(query) => query,
+            SearchRequest::Query { query, .. } => query,
             SearchRequest::More { query, .. } => query,
         }
     }
@@ -55,7 +65,11 @@ impl SearchSession {
     /// empty page without touching the network. Must run on the UI thread
     /// while an owner is active, as for every `use_task` caller.
     pub(crate) fn start_with_provider(provider: ApiProvider) -> Self {
-        let request = Rc::new(RefCell::new(SearchRequest::Query(String::new())));
+        let request = Rc::new(RefCell::new(SearchRequest::Query {
+            query: String::new(),
+            filter: CoreFilter::Songs,
+            all: true,
+        }));
         let cell = Rc::clone(&request);
         let task = use_task(move || {
             let request = cell.borrow().clone();
@@ -83,7 +97,30 @@ impl SearchSession {
         if self.request.borrow().query() == query {
             return;
         }
-        *self.request.borrow_mut() = SearchRequest::Query(query.to_string());
+        let (filter, all) = match &*self.request.borrow() {
+            SearchRequest::Query { filter, all, .. } => (*filter, *all),
+            SearchRequest::More { filter, all, .. } => (*filter, *all),
+        };
+        *self.request.borrow_mut() = SearchRequest::Query {
+            query: query.to_string(),
+            filter,
+            all,
+        };
+        self.task.restart();
+    }
+
+    /// Apply an All/Songs/Albums/Artists/Playlists filter.
+    pub fn set_filter(&self, filter: Option<CoreFilter>) {
+        let query = self.request.borrow().query().to_string();
+        let (filter, all) = match filter {
+            None => (CoreFilter::Songs, true),
+            Some(filter) => (filter, false),
+        };
+        if query.is_empty() {
+            *self.request.borrow_mut() = SearchRequest::Query { query, filter, all };
+            return;
+        }
+        *self.request.borrow_mut() = SearchRequest::Query { query, filter, all };
         self.task.restart();
     }
 
@@ -97,10 +134,17 @@ impl SearchSession {
             return;
         };
         let query = self.request.borrow().query().to_string();
+        let (filter, all) = match &*self.request.borrow() {
+            SearchRequest::Query { filter, all, .. } => (*filter, *all),
+            SearchRequest::More { filter, all, .. } => (*filter, *all),
+        };
         *self.request.borrow_mut() = SearchRequest::More {
             query,
             token,
             previous: page.tracks,
+            previous_cards: page.cards,
+            filter,
+            all,
         };
         self.task.restart();
     }
@@ -116,28 +160,48 @@ async fn execute_request(
     request: SearchRequest,
 ) -> Result<SearchPage, CoreError> {
     match request {
-        SearchRequest::Query(query) => {
+        SearchRequest::Query { query, filter, all } => {
             if query.is_empty() {
                 return Ok(SearchPage::default());
             }
             frust::time::sleep(SEARCH_DEBOUNCE).await;
             let api = provider.get()?;
-            search_songs_page(&api, &query).await
+            if all || filter == CoreFilter::Songs {
+                search_songs_page(&api, &query).await
+            } else {
+                search_filtered_page(&api, &query, filter).await
+            }
         }
         SearchRequest::More {
-            token, previous, ..
+            token,
+            previous,
+            previous_cards,
+            filter,
+            all,
+            ..
         } => {
             let api = provider.get()?;
-            let page = search_more(&api, &token).await?;
-            Ok(merge_more(previous, page))
+            if all || filter == CoreFilter::Songs {
+                let page = search_more(&api, &token).await?;
+                Ok(merge_more(previous, previous_cards, page))
+            } else {
+                let page = search_filtered_more(&api, &token).await?;
+                Ok(merge_more(previous, previous_cards, page))
+            }
         }
     }
 }
 
-fn merge_more(mut previous: Vec<Track>, page: SearchPage) -> SearchPage {
+fn merge_more(
+    mut previous: Vec<Track>,
+    mut previous_cards: Vec<Card>,
+    page: SearchPage,
+) -> SearchPage {
     previous.extend(page.tracks);
+    previous_cards.extend(page.cards);
     SearchPage {
         tracks: previous,
+        cards: previous_cards,
         continuation: page.continuation,
     }
 }
@@ -182,9 +246,10 @@ mod tests {
     fn load_more_appends_tracks_and_keeps_the_next_token() {
         let page = SearchPage {
             tracks: vec![track("3")],
+            cards: Vec::new(),
             continuation: Some("next".to_string()),
         };
-        let merged = merge_more(vec![track("1"), track("2")], page);
+        let merged = merge_more(vec![track("1"), track("2")], Vec::new(), page);
         let ids: Vec<_> = merged.tracks.iter().map(|t| t.id.as_str()).collect();
         assert_eq!(ids, ["1", "2", "3"]);
         assert_eq!(merged.continuation.as_deref(), Some("next"));

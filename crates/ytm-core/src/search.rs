@@ -53,6 +53,8 @@ impl Filter {
 #[derive(Default, Clone, Debug, PartialEq, Serialize, Deserialize)]
 pub struct SearchPage {
     pub tracks: Vec<Track>,
+    #[serde(default)]
+    pub cards: Vec<Card>,
     pub continuation: Option<String>,
 }
 
@@ -113,25 +115,72 @@ fn track_page(v: &Value) -> SearchPage {
             .iter()
             .filter_map(|i| list_item(&i["musicResponsiveListItemRenderer"]))
             .collect(),
+        cards: Vec::new(),
+        continuation,
+    }
+}
+
+fn filtered_page(v: &Value) -> SearchPage {
+    let (rows, continuation) = search_page_rows(v);
+    SearchPage {
+        tracks: rows
+            .iter()
+            .filter_map(|i| list_item(&i["musicResponsiveListItemRenderer"]))
+            .collect(),
+        cards: rows
+            .iter()
+            .filter_map(|i| list_card(&i["musicResponsiveListItemRenderer"]))
+            .collect(),
         continuation,
     }
 }
 
 /// The songs for an anonymous search, with the token for its next page.
 pub async fn search_songs_page(api: &Api, query: &str) -> Result<SearchPage, CoreError> {
-    let v = api
-        .call(
-            "search",
-            json!({ "query": query, "params": Filter::Songs.params() }),
-        )
-        .await?;
+    let body = json!({ "query": query, "params": Filter::Songs.params() });
+    let v = if api.is_signed_in() {
+        api.call_signed_in("search", body).await?
+    } else {
+        api.call("search", body).await?
+    };
     Ok(track_page(&v))
+}
+
+/// A filtered search page for albums, artists or playlists.
+pub async fn search_filtered_page(
+    api: &Api,
+    query: &str,
+    filter: Filter,
+) -> Result<SearchPage, CoreError> {
+    let body = json!({ "query": query, "params": filter.params() });
+    let v = if api.is_signed_in() {
+        api.call_signed_in("search", body).await?
+    } else {
+        api.call("search", body).await?
+    };
+    Ok(filtered_page(&v))
 }
 
 /// The page after `token`: the songs a filtered search listed next.
 pub async fn search_more(api: &Api, token: &str) -> Result<SearchPage, CoreError> {
-    let v = api.call("search", json!({ "continuation": token })).await?;
+    let body = json!({ "continuation": token });
+    let v = if api.is_signed_in() {
+        api.call_signed_in("search", body).await?
+    } else {
+        api.call("search", body).await?
+    };
     Ok(track_page(&v))
+}
+
+/// The next page of an album, artist or playlist filtered search.
+pub async fn search_filtered_more(api: &Api, token: &str) -> Result<SearchPage, CoreError> {
+    let body = json!({ "continuation": token });
+    let v = if api.is_signed_in() {
+        api.call_signed_in("search", body).await?
+    } else {
+        api.call("search", body).await?
+    };
+    Ok(filtered_page(&v))
 }
 
 /// What a search answers about the words typed, when it took them for a misspelling.
@@ -157,7 +206,12 @@ pub struct SearchLead {
 
 /// The unfiltered anonymous search for `query`, for what leads it.
 pub async fn search_lead(api: &Api, query: &str) -> Result<SearchLead, CoreError> {
-    let v = api.call("search", json!({ "query": query })).await?;
+    let body = json!({ "query": query });
+    let v = if api.is_signed_in() {
+        api.call_signed_in("search", body).await?
+    } else {
+        api.call("search", body).await?
+    };
     Ok(parse_lead(&v))
 }
 

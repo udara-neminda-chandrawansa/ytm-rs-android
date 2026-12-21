@@ -474,7 +474,12 @@ fn parse_new_releases(v: &Value) -> CatalogPage {
 
 /// An album page with its tracks and related shelves.
 pub async fn album(api: &Api, id: &str) -> Result<CollectionPage, CoreError> {
-    let v = api.call("browse", json!({ "browseId": id })).await?;
+    let body = json!({ "browseId": id });
+    let v = if api.is_signed_in() {
+        api.call_signed_in("browse", body).await?
+    } else {
+        api.call("browse", body).await?
+    };
     parse_album(&v, id)
         .ok_or_else(|| CoreError::Parse("YouTube Music returned an empty album page".into()))
 }
@@ -486,14 +491,24 @@ pub async fn playlist(api: &Api, id: &str) -> Result<CollectionPage, CoreError> 
     } else {
         format!("VL{id}")
     };
-    let v = api.call("browse", json!({ "browseId": browse })).await?;
+    let body = json!({ "browseId": browse });
+    let v = if api.is_signed_in() {
+        api.call_signed_in("browse", body).await?
+    } else {
+        api.call("browse", body).await?
+    };
     parse_playlist(&v, id)
         .ok_or_else(|| CoreError::Parse("YouTube Music returned an empty playlist page".into()))
 }
 
 /// The next page of a playlist, using the token from the previous page.
 pub async fn playlist_more(api: &Api, token: &str) -> Result<PlaylistPage, CoreError> {
-    let v = api.call("browse", json!({ "continuation": token })).await?;
+    let body = json!({ "continuation": token });
+    let v = if api.is_signed_in() {
+        api.call_signed_in("browse", body).await?
+    } else {
+        api.call("browse", body).await?
+    };
     let (tracks, _ids, continuation) = playlist_continuation(&v).ok_or_else(|| {
         CoreError::Parse("YouTube Music returned an unexpected playlist page".into())
     })?;
@@ -505,7 +520,12 @@ pub async fn playlist_more(api: &Api, token: &str) -> Result<PlaylistPage, CoreE
 
 /// An artist page: top songs as tracks plus release/playlist/similar shelves.
 pub async fn artist(api: &Api, id: &str) -> Result<CollectionPage, CoreError> {
-    let v = api.call("browse", json!({ "browseId": id })).await?;
+    let body = json!({ "browseId": id });
+    let v = if api.is_signed_in() {
+        api.call_signed_in("browse", body).await?
+    } else {
+        api.call("browse", body).await?
+    };
     parse_artist(&v, id)
         .ok_or_else(|| CoreError::Parse("YouTube Music returned an empty artist page".into()))
 }

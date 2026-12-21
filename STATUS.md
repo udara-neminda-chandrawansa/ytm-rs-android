@@ -3,6 +3,22 @@
 **Phase:** 5 — Claude UI ported to the Frust app shell (desktop-previewed; Android device smoke pending); anonymous search-result playback remains device-verified from the prior milestone
 **Updated:** 2026-12-21
 
+### 2026-12-21: Search filters and collections wired
+- Added album, artist and playlist filtered search requests with continuation
+  paging and real card rendering.
+- Added real album, playlist and artist collection sessions opened from search
+  cards, with tracks routed through playback resolution.
+- Search, collection and continuation browse requests now use signed-in
+  InnerTube calls when an account is active, and public calls anonymously.
+
+| Command | Result |
+|---|---|
+| `cargo fmt --all -- --check` | pass |
+| `cargo test --locked --workspace` | pass — ytm-core 46 unit + 16 integration; ytm_android 15 unit; 0 failed |
+| `cargo clippy --locked --workspace --all-targets -- -D warnings` | pass |
+| `source scripts/android-env.sh && cargo ndk -t arm64-v8a --platform 29 clippy --locked --workspace --all-targets -- -D warnings` | pass |
+| `cd app && source ../scripts/android-env.sh && frust build apk --debug --target-platform android-arm64` | pass — APK 46,671,101 bytes |
+
 ### 2026-12-21: dynamic Explore feed wired
 - Added `app/src/explore.rs`: off-thread Explore landing and catalog detail
   session, account-epoch refresh on sign-in/sign-out, loading/error/retry states,

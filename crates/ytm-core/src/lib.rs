@@ -40,7 +40,8 @@ pub use playback::{
     RepeatMode, encode_play_queue,
 };
 pub use search::{
-    Filter, SearchLead, SearchPage, Spelling, search_lead, search_more, search_songs_page,
+    Filter, SearchLead, SearchPage, Spelling, search_filtered_more, search_filtered_page,
+    search_lead, search_more, search_songs_page,
 };
 pub use store::{FileStore, MemoryStore, StateStore};
 pub use stream::{AudioStream, HLS_MIME_TYPE, IOS_PRODUCER_UA, VISIONOS_UA, resolve_audio_stream};
