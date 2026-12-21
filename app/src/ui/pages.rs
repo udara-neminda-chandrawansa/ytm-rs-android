@@ -1,14 +1,18 @@
 //! Screens stacked over the tabs: a collection, Settings and Listen together.
 
 use frust::{
-    CrossAxisAlignment, EdgeInsets, MainAxisAlignment, Padding, any, column, container, row,
-    scroll_view,
+    AsyncValue, CrossAxisAlignment, EdgeInsets, MainAxisAlignment, Padding, any, column, container,
+    row, scroll_view,
 };
 use frust_material::switch;
+use frust_material::{ProgressValue, linear_progress};
 
+use super::home;
 use super::theme;
 use super::widgets::*;
 use crate::auth::AuthStatus;
+use crate::explore::CatalogRoute;
+use crate::home::ui_shelf;
 use crate::model::{Card, CardKind};
 use crate::state::AppState;
 
@@ -55,6 +59,78 @@ pub fn collection(s: &mut AppState, card: &Card) -> Node {
             EdgeInsets::symmetric(GUTTER, 4.0),
             song_row(s, &tracks, i),
         ));
+    }
+    any(scroll_view(col.child(gap(24.0))))
+}
+
+pub fn catalog(s: &mut AppState, route: &CatalogRoute) -> Node {
+    let mut col = column()
+        .cross_axis(CrossAxisAlignment::Stretch)
+        .child(back_bar(route.title()));
+    let Some(session) = s.explore.as_ref() else {
+        col = col.child(Padding(
+            EdgeInsets::symmetric(GUTTER, 16.0),
+            label("Explore catalog is unavailable.", 13.0, theme::TEXT_DIM),
+        ));
+        return any(scroll_view(col.child(gap(24.0))));
+    };
+    match session.catalog_state() {
+        AsyncValue::Idle => {
+            col = col.child(Padding(
+                EdgeInsets::symmetric(GUTTER, 16.0),
+                label("Loading catalog…", 13.0, theme::TEXT_DIM),
+            ));
+        }
+        AsyncValue::Loading(page) => {
+            if let Some(page) = page {
+                for shelf in page.shelves.iter().filter_map(ui_shelf) {
+                    for node in home::shelves(s, vec![shelf]) {
+                        col = col.child(node);
+                    }
+                }
+            }
+            col = col
+                .child(any(Padding(
+                    EdgeInsets::symmetric(GUTTER, 16.0),
+                    linear_progress(ProgressValue::Indeterminate),
+                )))
+                .child(Padding(
+                    EdgeInsets::symmetric(GUTTER, 8.0),
+                    label("Loading catalog…", 13.0, theme::TEXT_DIM),
+                ));
+        }
+        AsyncValue::Error(err) => {
+            col = col
+                .child(Padding(
+                    EdgeInsets::symmetric(GUTTER, 16.0),
+                    label("Catalog failed", 15.0, theme::RED),
+                ))
+                .child(Padding(
+                    EdgeInsets::symmetric(GUTTER, 8.0),
+                    label(err.to_string(), 13.0, theme::TEXT_DIM).max_lines(3),
+                ))
+                .child(Padding(
+                    EdgeInsets::symmetric(GUTTER, 8.0),
+                    pill("Retry", false, |s| {
+                        if let Some(session) = s.explore.as_ref() {
+                            session.retry_catalog();
+                        }
+                    }),
+                ));
+        }
+        AsyncValue::Ready(page) => {
+            for shelf in page.shelves.iter().filter_map(ui_shelf) {
+                for node in home::shelves(s, vec![shelf]) {
+                    col = col.child(node);
+                }
+            }
+            if page.shelves.is_empty() {
+                col = col.child(Padding(
+                    EdgeInsets::symmetric(GUTTER, 16.0),
+                    label("No catalog content is available.", 13.0, theme::TEXT_DIM),
+                ));
+            }
+        }
     }
     any(scroll_view(col.child(gap(24.0))))
 }

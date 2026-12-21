@@ -1,24 +1,22 @@
-use frust::{CrossAxisAlignment, EdgeInsets, Padding, any, column, container, row, scroll_view};
+use frust::{
+    AsyncValue, CrossAxisAlignment, EdgeInsets, FlexView, Padding, any, column, container, row,
+    scroll_view,
+};
+use frust_material::{ProgressValue, linear_progress};
 
 use super::widgets::*;
 use super::{home, theme};
-use crate::model::{Card, CardKind};
-use crate::state::{AppState, Page};
+use crate::explore::CatalogRoute;
+use crate::home::ui_shelf;
+use crate::state::AppState;
 
-const STRIPES: [(u8, u8, u8); 4] = [
-    (255, 94, 98),
-    (62, 142, 222),
-    (250, 176, 59),
-    (74, 196, 160),
-];
-
-fn mood(name: String, i: usize) -> Node {
-    let (r, g, b) = STRIPES[i % STRIPES.len()];
-    let target = Card {
-        id: format!("mood:{name}"),
+fn mood(name: String, params: String, color: u32) -> Node {
+    let r = ((color >> 16) & 0xff) as u8;
+    let g = ((color >> 8) & 0xff) as u8;
+    let b = (color & 0xff) as u8;
+    let route = CatalogRoute::Mood {
         title: name.clone(),
-        subtitle: "Moods & genres".into(),
-        kind: CardKind::Playlist,
+        params,
     };
     tap(
         container(
@@ -33,12 +31,11 @@ fn mood(name: String, i: usize) -> Node {
         )
         .fill(theme::CHIP)
         .radius(8.0),
-        move |s| s.open(Page::Collection(target.clone())),
+        move |s| s.open_catalog(route.clone()),
     )
 }
 
 pub fn view(s: &mut AppState) -> Node {
-    let feed = s.source.explore();
     let mut col = column()
         .cross_axis(CrossAxisAlignment::Stretch)
         .child(Padding(
@@ -50,16 +47,115 @@ pub fn view(s: &mut AppState) -> Node {
             },
             bold("Explore", 26.0, theme::TEXT),
         ));
-    for node in home::shelves(s, feed) {
-        col = col.child(node);
-    }
-    col = col.child(heading("Moods & genres", None));
-    for (pair_index, pair) in s.source.moods().chunks(2).enumerate() {
-        let mut line = row().gap(10.0);
-        for (i, name) in pair.iter().enumerate() {
-            line = line.flex(1, mood(name.clone(), pair_index * 2 + i));
+    let Some(session) = s.explore.as_ref() else {
+        col = col.child(label(
+            "Explore feed is unavailable. Restart the app to try again.",
+            13.0,
+            theme::TEXT_DIM,
+        ));
+        return any(scroll_view(col.child(gap(24.0))));
+    };
+    match session.state() {
+        AsyncValue::Idle => {
+            col = col.child(label("Loading Explore…", 13.0, theme::TEXT_DIM));
         }
-        col = col.child(Padding(EdgeInsets::symmetric(GUTTER, 5.0), line));
+        AsyncValue::Loading(page) => {
+            if let Some(page) = page {
+                col = render_page(s, col, &page);
+            }
+            col = col
+                .child(any(Padding(
+                    EdgeInsets::symmetric(GUTTER, 16.0),
+                    linear_progress(ProgressValue::Indeterminate),
+                )))
+                .child(label("Loading Explore…", 13.0, theme::TEXT_DIM));
+        }
+        AsyncValue::Error(err) => {
+            col = col
+                .child(label("Explore failed", 15.0, theme::RED))
+                .child(label(err.to_string(), 13.0, theme::TEXT_DIM).max_lines(3))
+                .child(Padding(
+                    EdgeInsets::symmetric(GUTTER, 8.0),
+                    pill("Retry", false, |s| {
+                        if let Some(session) = s.explore.as_ref() {
+                            session.retry();
+                        }
+                    }),
+                ));
+        }
+        AsyncValue::Ready(page) => {
+            col = render_page(s, col, &page);
+            if page.navigation.is_empty() && page.shelves.is_empty() && page.moods.is_empty() {
+                col = col.child(label(
+                    "No Explore content is available.",
+                    13.0,
+                    theme::TEXT_DIM,
+                ));
+            }
+        }
     }
     any(scroll_view(col.child(gap(24.0))))
+}
+
+fn render_page(
+    s: &mut AppState,
+    mut col: FlexView<AppState>,
+    page: &ytm_core::ExplorePage,
+) -> FlexView<AppState> {
+    if !page.navigation.is_empty() {
+        col = col.child(heading("Browse", None));
+        let mut items = Vec::new();
+        for button in &page.navigation {
+            let title = button.title.clone();
+            let lower = format!(
+                "{} {}",
+                title.to_lowercase(),
+                button.browse_id.to_lowercase()
+            );
+            let route = if lower.contains("chart") {
+                Some(CatalogRoute::Charts)
+            } else if lower.contains("release") {
+                Some(CatalogRoute::NewReleases)
+            } else {
+                None
+            };
+            let node = if let Some(route) = route {
+                pill(title, false, move |s| s.open_catalog(route.clone()))
+            } else {
+                let title_for_notice = title.clone();
+                pill(title, false, move |s| {
+                    s.say(format!(
+                        "{title_for_notice} is not available in this app yet."
+                    ));
+                })
+            };
+            items.push(node);
+        }
+        col = col.child(strip(items, 10.0));
+    }
+
+    for shelf in page.shelves.iter().filter_map(ui_shelf) {
+        for node in home::shelves(s, vec![shelf]) {
+            col = col.child(node);
+        }
+    }
+
+    if !page.moods.is_empty() {
+        col = col.child(heading("Moods & genres", None));
+        for group in &page.moods {
+            col = col.child(Padding(
+                EdgeInsets::symmetric(GUTTER, 8.0),
+                bold(group.title.clone(), 13.0, theme::TEXT_DIM),
+            ));
+            for pair in group.moods.chunks(2) {
+                let mut line = row().gap(10.0);
+                for item in pair {
+                    let node = mood(item.title.clone(), item.params.clone(), item.color);
+                    line = line.flex(1, node);
+                }
+                col = col.child(Padding(EdgeInsets::symmetric(GUTTER, 5.0), line));
+            }
+        }
+    }
+    col
 }

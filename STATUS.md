@@ -3,6 +3,23 @@
 **Phase:** 5 — Claude UI ported to the Frust app shell (desktop-previewed; Android device smoke pending); anonymous search-result playback remains device-verified from the prior milestone
 **Updated:** 2026-12-21
 
+### 2026-12-21: dynamic Explore feed wired
+- Added `app/src/explore.rs`: off-thread Explore landing and catalog detail
+  session, account-epoch refresh on sign-in/sign-out, loading/error/retry states,
+  Charts, New releases, and mood/genre catalog routes.
+- Replaced the Explore panel's demo feed with real InnerTube Explore shelves,
+  navigation tiles, grouped moods/genres, and real-track playback handoff.
+- Signed-in Explore, moods, charts, and new-release browse requests use
+  `call_signed_in`; anonymous sessions retain the public browse path.
+
+| Command | Result |
+|---|---|
+| `cargo fmt --all -- --check` | pass |
+| `cargo test --locked --workspace` | pass — ytm-core 46 unit + 16 integration; ytm_android 15 unit; 0 failed |
+| `cargo clippy --locked --workspace --all-targets -- -D warnings` | pass |
+| `source scripts/android-env.sh && cargo ndk -t arm64-v8a --platform 29 clippy --locked --workspace --all-targets -- -D warnings` | pass |
+| `cd app && source ../scripts/android-env.sh && frust build apk --debug --target-platform android-arm64` | pass — APK 46,467,925 bytes |
+
 ### 2026-12-21: dynamic Home feed wired
 - Added `app/src/home.rs`: off-thread `HomeSession` with real InnerTube Home
   loading, account-epoch refresh on sign-in/sign-out, mood-chip filtering,

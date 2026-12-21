@@ -678,7 +678,7 @@ mod tests {
             let search = SearchSession::start_with_provider(api_for_setup.clone());
             let auth = AuthSession::start_with(api_for_setup.clone(), backend_for_setup.clone());
             let mut state =
-                AppState::with_sessions(search, Player::new(playback), resolver, auth, None);
+                AppState::with_sessions(search, Player::new(playback), resolver, auth, None, None);
             state.open(Page::Settings);
             (state, |state: &mut AppState| -> AnyView<AppState> {
                 state.player.sync();

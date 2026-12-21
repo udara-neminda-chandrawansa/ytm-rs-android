@@ -5,6 +5,7 @@ use std::rc::Rc;
 use frust::{BackFallback, ImageSource, RwSignal, Set, Update};
 
 use crate::auth::{AuthSession, AuthStatus};
+use crate::explore::{CatalogRoute, ExploreSession};
 use crate::home::HomeSession;
 use crate::model::{Card, Track};
 use crate::playback::PlaybackResolver;
@@ -55,6 +56,7 @@ pub enum NowView {
 #[derive(Clone, Debug, PartialEq)]
 pub enum Page {
     Collection(Card),
+    Catalog(CatalogRoute),
     Settings,
     Together,
     NowPlaying,
@@ -93,6 +95,8 @@ pub struct AppState {
     pub(crate) auth: Option<AuthSession>,
     /// Real catalog Home feed session started by the root component.
     pub(crate) home: Option<HomeSession>,
+    /// Real catalog Explore landing and detail session.
+    pub(crate) explore: Option<ExploreSession>,
 }
 
 impl AppState {
@@ -126,6 +130,7 @@ impl AppState {
             resolver: None,
             auth: None,
             home: None,
+            explore: None,
         }
     }
 
@@ -136,6 +141,7 @@ impl AppState {
         resolver: PlaybackResolver,
         auth: AuthSession,
         home: Option<HomeSession>,
+        explore: Option<ExploreSession>,
     ) -> Self {
         Self {
             player,
@@ -143,6 +149,7 @@ impl AppState {
             resolver: Some(resolver),
             auth: Some(auth),
             home,
+            explore,
             ..Self::new()
         }
     }
@@ -169,6 +176,13 @@ impl AppState {
         if self.pages.last() != Some(&page) {
             self.pages.push(page);
         }
+    }
+
+    pub fn open_catalog(&mut self, route: CatalogRoute) {
+        if let Some(session) = self.explore.as_ref() {
+            session.open_catalog(route.clone());
+        }
+        self.open(Page::Catalog(route));
     }
 
     /// One step back: sheet, then page, then search text, then the Home tab.

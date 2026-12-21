@@ -171,9 +171,12 @@ fn parse_home(v: &Value, include_videos: bool) -> HomePage {
 
 /// Anonymous Explore: landing navigation/shelves plus grouped moods and genres.
 pub async fn explore(api: &Api) -> Result<ExplorePage, CoreError> {
-    let landing = api
-        .call("browse", json!({ "browseId": "FEmusic_explore" }))
-        .await?;
+    let body = json!({ "browseId": "FEmusic_explore" });
+    let landing = if api.is_signed_in() {
+        api.call_signed_in("browse", body).await?
+    } else {
+        api.call("browse", body).await?
+    };
     let moods = moods(api).await?;
     Ok(parse_explore(&landing, moods))
 }
@@ -227,9 +230,12 @@ fn parse_explore(v: &Value, moods: Vec<MoodGroup>) -> ExplorePage {
 
 /// The grouped mood and genre categories (Moods & moments, Genres, ...).
 pub async fn moods(api: &Api) -> Result<Vec<MoodGroup>, CoreError> {
-    let v = api
-        .call("browse", json!({ "browseId": "FEmusic_moods_and_genres" }))
-        .await?;
+    let body = json!({ "browseId": "FEmusic_moods_and_genres" });
+    let v = if api.is_signed_in() {
+        api.call_signed_in("browse", body).await?
+    } else {
+        api.call("browse", body).await?
+    };
     Ok(parse_moods(&v))
 }
 
@@ -262,15 +268,15 @@ fn parse_moods(v: &Value) -> Vec<MoodGroup> {
 
 /// One mood/genre category page: shelves of real playlists.
 pub async fn mood(api: &Api, params: &str) -> Result<CatalogPage, CoreError> {
-    let v = api
-        .call(
-            "browse",
-            json!({
-                "browseId": "FEmusic_moods_and_genres_category",
-                "params": params,
-            }),
-        )
-        .await?;
+    let body = json!({
+        "browseId": "FEmusic_moods_and_genres_category",
+        "params": params,
+    });
+    let v = if api.is_signed_in() {
+        api.call_signed_in("browse", body).await?
+    } else {
+        api.call("browse", body).await?
+    };
     Ok(parse_mood(&v))
 }
 
@@ -293,16 +299,16 @@ fn parse_mood(v: &Value) -> CatalogPage {
 /// and top songs when the response includes them.
 pub async fn charts(api: &Api) -> Result<CatalogPage, CoreError> {
     let locale = api.locale();
-    let v = api
-        .call(
-            "browse",
-            json!({
-                "browseId": "FEmusic_charts",
-                "params": "sgYPRkVtdXNpY19leHBsb3Jl",
-                "formData": { "selectedValues": [locale.gl] },
-            }),
-        )
-        .await?;
+    let body = json!({
+        "browseId": "FEmusic_charts",
+        "params": "sgYPRkVtdXNpY19leHBsb3Jl",
+        "formData": { "selectedValues": [locale.gl] },
+    });
+    let v = if api.is_signed_in() {
+        api.call_signed_in("browse", body).await?
+    } else {
+        api.call("browse", body).await?
+    };
     Ok(parse_charts(&v))
 }
 
@@ -419,9 +425,12 @@ fn chart_shelf(carousel: &Value) -> Option<Shelf> {
 /// returns a Music videos shelf (the albums endpoint was HTTP 404 anonymously), so the
 /// UI shows whatever real shelves arrive instead of inventing album tiles.
 pub async fn new_releases(api: &Api) -> Result<CatalogPage, CoreError> {
-    let v = api
-        .call("browse", json!({ "browseId": "FEmusic_new_releases" }))
-        .await?;
+    let body = json!({ "browseId": "FEmusic_new_releases" });
+    let v = if api.is_signed_in() {
+        api.call_signed_in("browse", body).await?
+    } else {
+        api.call("browse", body).await?
+    };
     Ok(parse_new_releases(&v))
 }
 
