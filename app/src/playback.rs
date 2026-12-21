@@ -360,6 +360,28 @@ mod android {
                                 &[context_arg],
                             )?
                             .i(),
+                        PlaybackCommand::SetRepeat(mode) => {
+                            let mode = match mode {
+                                ytm_core::RepeatMode::Off => 0,
+                                ytm_core::RepeatMode::One => 1,
+                                ytm_core::RepeatMode::All => 2,
+                            };
+                            env.call_static_method(
+                                class,
+                                jni_str!("setRepeat"),
+                                jni_sig!("(Landroid/content/Context;I)I"),
+                                &[context_arg, JValue::Int(mode)],
+                            )?
+                            .i()
+                        }
+                        PlaybackCommand::SetShuffle(enabled) => env
+                            .call_static_method(
+                                class,
+                                jni_str!("setShuffle"),
+                                jni_sig!("(Landroid/content/Context;Z)I"),
+                                &[context_arg, JValue::Bool(*enabled)],
+                            )?
+                            .i(),
                         PlaybackCommand::Stop => env
                             .call_static_method(
                                 class,
@@ -531,6 +553,8 @@ mod tests {
         session.command(PlaybackCommand::SeekTo(2_500));
         session.command(PlaybackCommand::Next);
         session.command(PlaybackCommand::Previous);
+        session.command(PlaybackCommand::SetRepeat(ytm_core::RepeatMode::All));
+        session.command(PlaybackCommand::SetShuffle(true));
         session.command(PlaybackCommand::Stop);
         assert_eq!(
             *backend.sent.lock().unwrap(),
@@ -540,6 +564,8 @@ mod tests {
                 PlaybackCommand::SeekTo(2_500),
                 PlaybackCommand::Next,
                 PlaybackCommand::Previous,
+                PlaybackCommand::SetRepeat(ytm_core::RepeatMode::All),
+                PlaybackCommand::SetShuffle(true),
                 PlaybackCommand::Stop,
             ]
         );

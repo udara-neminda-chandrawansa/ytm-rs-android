@@ -213,6 +213,10 @@ pub enum PlaybackCommand {
     SeekTo(u64),
     Next,
     Previous,
+    /// Set the queue repeat behavior (authoritative service applies it).
+    SetRepeat(RepeatMode),
+    /// Enable or disable shuffle (authoritative service applies it).
+    SetShuffle(bool),
     Stop,
 }
 

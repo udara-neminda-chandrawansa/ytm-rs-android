@@ -161,6 +161,8 @@ mod tests {
     use super::{SearchSession, merge_more};
     use crate::api::ApiProvider;
     use crate::playback::{PlaybackBackend, PlaybackResolver, PlaybackSession};
+    use crate::player::Player;
+    use crate::state::{AppState, Tab};
 
     const PAGE_HTML: &str = include_str!("../../crates/ytm-core/tests/fixtures/music_page.html");
     const SONGS_PAGE: &str =
@@ -399,22 +401,24 @@ mod tests {
     fn search_screen_takes_input_renders_rows_and_loads_more() {
         frust_material::install();
         let fake = Arc::new(FakeTransport::default());
+        let fake_for_setup = Arc::clone(&fake);
         let mut tester = Tester::new_with(PHONE, &TesterOptions::default(), move || {
-            let session = fixture_session(fake);
-            let state = crate::app::AppState {
-                search: Some(session),
+            let state = AppState {
+                tab: Tab::Search,
+                search: Some(fixture_session(fake_for_setup)),
                 ..Default::default()
             };
-            (
-                state,
-                |state: &mut crate::app::AppState| -> AnyView<crate::app::AppState> {
-                    any(crate::screens::search_screen(state))
-                },
-            )
+            (state, |state: &mut AppState| -> AnyView<AppState> {
+                any(crate::ui::root(state))
+            })
         });
 
         assert!(
-            !tester.find(&find::text("Search YouTube Music")).is_empty(),
+            !tester
+                .find(&find::text(
+                    "Search across songs, albums, artists and playlists."
+                ))
+                .is_empty(),
             "the empty-query prompt is shown first"
         );
         tester.tap(find::role(Role::TextInput));
@@ -425,38 +429,19 @@ mod tests {
         tester.pump_until("the first fixture row", Duration::from_secs(10), |t| {
             !t.find(&find::text("Blinding Lights")).is_empty()
         });
-        assert_eq!(tester.state().search_query, "blinding lights");
+        assert_eq!(tester.state().query, "blinding lights");
         assert!(
             !tester
-                .find(&find::text(
-                    "Emily Dawn, Vive, Sandy Beach • Blinding Lights • 2:52 • 2.8K plays"
-                ))
+                .find(&find::text("Emily Dawn, Vive, Sandy Beach • 2.8K plays"))
                 .is_empty()
         );
-        assert!(
-            !tester
-                .find(&find::text("2 songs for \"blinding lights\""))
-                .is_empty()
-        );
-        assert_eq!(
-            tester.find(&find::label(Role::Button, "Load more")).len(),
-            1
-        );
+        assert_eq!(tester.find(&find::text("Load more")).len(), 1);
 
-        tester.tap(find::label(Role::Button, "Load more"));
+        tester.tap(find::text("Load more"));
         tester.pump_until("the continuation row", Duration::from_secs(10), |t| {
             !t.find(&find::text("Alone Again")).is_empty()
         });
-        assert!(
-            !tester
-                .find(&find::text("3 songs for \"blinding lights\""))
-                .is_empty()
-        );
-        assert!(
-            tester
-                .find(&find::label(Role::Button, "Load more"))
-                .is_empty()
-        );
+        assert!(tester.find(&find::text("Load more")).is_empty());
     }
 
     #[test]
@@ -472,18 +457,16 @@ mod tests {
             let playback =
                 PlaybackSession::start_with(backend_for_setup, PlaybackSnapshot::default());
             let resolver = PlaybackResolver::start(provider, playback.command_sender());
-            let state = crate::app::AppState {
+            let state = AppState {
+                tab: Tab::Search,
                 search: Some(search),
-                playback: Some(playback),
+                player: Player::new(playback),
                 resolver: Some(resolver),
                 ..Default::default()
             };
-            (
-                state,
-                |state: &mut crate::app::AppState| -> AnyView<crate::app::AppState> {
-                    any(crate::screens::search_screen(state))
-                },
-            )
+            (state, |state: &mut AppState| -> AnyView<AppState> {
+                any(crate::ui::root(state))
+            })
         });
 
         tester.tap(find::role(Role::TextInput));
@@ -546,17 +529,14 @@ mod tests {
             let playback =
                 PlaybackSession::start_with(backend_for_setup, PlaybackSnapshot::default());
             let resolver = PlaybackResolver::start(provider, playback.command_sender());
-            let state = crate::app::AppState {
-                playback: Some(playback),
+            let state = AppState {
+                player: Player::new(playback),
                 resolver: Some(resolver),
                 ..Default::default()
             };
-            (
-                state,
-                |_state: &mut crate::app::AppState| -> AnyView<crate::app::AppState> {
-                    any(text("resolver"))
-                },
-            )
+            (state, |_state: &mut AppState| -> AnyView<AppState> {
+                any(text("resolver"))
+            })
         });
 
         let track = Track {

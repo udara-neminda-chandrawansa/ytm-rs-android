@@ -84,6 +84,24 @@ object PlaybackBridge {
         send(context, PlaybackService.ACTION_PREVIOUS, startService = false)
 
     @JvmStatic
+    fun setRepeat(context: Context, mode: Int): Int =
+        send(
+            context,
+            PlaybackService.ACTION_SET_REPEAT,
+            startService = false,
+            repeatMode = mode,
+        )
+
+    @JvmStatic
+    fun setShuffle(context: Context, enabled: Boolean): Int =
+        send(
+            context,
+            PlaybackService.ACTION_SET_SHUFFLE,
+            startService = false,
+            shuffle = enabled,
+        )
+
+    @JvmStatic
     fun stop(context: Context): Int {
         if (!PlaybackService.isRunning) {
             return OK
@@ -97,6 +115,8 @@ object PlaybackBridge {
         startService: Boolean,
         positionMs: Long = 0L,
         queueJson: String? = null,
+        repeatMode: Int? = null,
+        shuffle: Boolean? = null,
     ): Int {
         if (!startService && !PlaybackService.isRunning) {
             return ERROR_NOT_RUNNING
@@ -108,6 +128,12 @@ object PlaybackBridge {
             }
             if (action == PlaybackService.ACTION_PLAY_QUEUE && queueJson != null) {
                 intent.putExtra(PlaybackService.EXTRA_QUEUE_JSON, queueJson)
+            }
+            if (action == PlaybackService.ACTION_SET_REPEAT && repeatMode != null) {
+                intent.putExtra(PlaybackService.EXTRA_REPEAT_MODE, repeatMode)
+            }
+            if (action == PlaybackService.ACTION_SET_SHUFFLE && shuffle != null) {
+                intent.putExtra(PlaybackService.EXTRA_SHUFFLE, shuffle)
             }
             // The UI is in the foreground when it issues commands; Media3 promotes
             // the service to a mediaPlayback foreground service once playback starts.

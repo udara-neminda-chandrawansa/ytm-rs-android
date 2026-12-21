@@ -194,6 +194,21 @@ class PlaybackService : MediaSessionService() {
                 emitSnapshot()
                 return START_NOT_STICKY
             }
+            ACTION_SET_REPEAT -> {
+                val mode = when (intent.getIntExtra(EXTRA_REPEAT_MODE, 0)) {
+                    1 -> Player.REPEAT_MODE_ONE
+                    2 -> Player.REPEAT_MODE_ALL
+                    else -> Player.REPEAT_MODE_OFF
+                }
+                player?.repeatMode = mode
+                emitSnapshot()
+                return START_NOT_STICKY
+            }
+            ACTION_SET_SHUFFLE -> {
+                player?.shuffleModeEnabled = intent.getBooleanExtra(EXTRA_SHUFFLE, false)
+                emitSnapshot()
+                return START_NOT_STICKY
+            }
             ACTION_STOP -> {
                 stopPlayback()
                 return START_NOT_STICKY
@@ -530,9 +545,13 @@ class PlaybackService : MediaSessionService() {
         const val ACTION_SEEK = "dev.ytmrs.ytm_android.action.SEEK"
         const val ACTION_NEXT = "dev.ytmrs.ytm_android.action.NEXT"
         const val ACTION_PREVIOUS = "dev.ytmrs.ytm_android.action.PREVIOUS"
+        const val ACTION_SET_REPEAT = "dev.ytmrs.ytm_android.action.SET_REPEAT"
+        const val ACTION_SET_SHUFFLE = "dev.ytmrs.ytm_android.action.SET_SHUFFLE"
         const val ACTION_STOP = "dev.ytmrs.ytm_android.action.STOP"
         const val EXTRA_POSITION_MS = "position_ms"
         const val EXTRA_QUEUE_JSON = "queue_json"
+        const val EXTRA_REPEAT_MODE = "repeat_mode"
+        const val EXTRA_SHUFFLE = "shuffle"
 
         private const val SESSION_ID = "ytm_android_playback_poc"
         private const val POSITION_INTERVAL_MS = 500L
