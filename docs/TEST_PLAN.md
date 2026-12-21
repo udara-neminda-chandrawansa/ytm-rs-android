@@ -1,9 +1,10 @@
 # Test plan
 
 Status: draft. Host tests, the first physical-device maturity-gate run, the
-playback proof-of-concept device check, and anonymous search-result playback
-executed on 2026-12-20; results are recorded in `STATUS.md` and below. Items
-not yet run are marked pending.
+playback proof-of-concept device check, anonymous search-result playback
+executed on 2026-12-20, and the Claude UI port host/desktop checks executed on
+2026-12-21; results are recorded in `STATUS.md` and below. Items not yet run are
+marked pending.
 
 ## Rust
 
@@ -17,11 +18,13 @@ not yet run are marked pending.
   visionOS request shape and original-track preference, iOS Producer fallback,
   safe refusal errors, HTTP failure, cut-off range probe, and HLS audio media
   playlist selection/resolution.
-- Playback UI/bridge host tests in `app`: command forwarding, backend failure →
-  retryable error snapshot, service snapshot updates the reactive signal,
-  search-row tap → resolve → play-queue, unplayable track → error without a
-  command, and the headless `Tester` Home playback card (initial Idle, Play test
-  audio command, snapshot rendering of title/time/route/Pause button).
+- Playback UI/bridge host tests in `app`: command forwarding (including
+  repeat/shuffle), backend failure → retryable error snapshot, service snapshot
+  updates the reactive signal, `Player` snapshot sync and transport command
+  mapping, `AppState` tab/page/sheet/back/query navigation, search-row tap →
+  resolve → play-queue, unplayable track → error without a command, and
+  headless `Tester` tests that mount the new `ui::root` shell for the real
+  search field, fixture rows, resolving/error states and `Load more` paging.
 - Gates: `cargo fmt --all -- --check`, `cargo clippy --locked --workspace --all-targets -- -D warnings`,
   `cargo test --locked --workspace`.
 - Android target check with the pinned toolchain and ABI(s):
@@ -29,6 +32,11 @@ not yet run are marked pending.
 - Host headless UI tests use `frust::testing::Tester` with fixture transports
   for input, debounce/cancellation, loading/error/ready states and paging; they
   are host evidence only and do not replace the device gate below.
+- Desktop preview smoke (`cargo run -p ytm_android` on an X11 host, screenshots
+  via `xwd`/`ffmpeg`) checks layout/visual parity with the Claude prototype and
+  live anonymous search rows; desktop playback is intentionally unavailable
+  (no Media3), so playback and new repeat/shuffle controls still require the
+  Android device gate.
 
 ## Frust maturity gate (before feature work)
 
@@ -74,10 +82,17 @@ Playback proof-of-concept run on physical `HA1NT3H4` (Lenovo `TB125FU`, Android
 
 ## UI acceptance
 
-- Compare screenshots against the M3E Canvas design in `design/`.
-- Every visible control performs a real action.
-- Every screen has loading, empty, error, and success states.
+- Compare screenshots against the M3E Canvas design in `design/` (the current
+  shell implements the Claude prototype imported on 2026-12-21; M3E Canvas
+  export remains pending).
+- Every visible control performs a real action or shows an explicit
+  placeholder/not-connected notice (sample shelves, lyrics, radio, queue
+  insertion, downloads, sign-in, jams).
+- Every screen has loading, empty, error, and success states where data is
+  connected (search already does).
 - Overflow/clipping checks on narrow phones and large font settings.
+- Android device smoke of the current shell is pending (APK built, no device
+  attached on 2026-12-21; desktop preview passed).
 
 ## Release gate
 

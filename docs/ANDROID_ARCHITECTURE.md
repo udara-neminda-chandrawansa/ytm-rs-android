@@ -1,12 +1,14 @@
 # Android architecture (proposal)
 
-Status: Phase 0 proposal, revised 2026-12-20 after the Frust Android shell,
+Status: Phase 0 proposal, revised 2026-12-21 after the Frust Android shell,
 anonymous-search flow, Media3/MediaSession playback proof of concept, and
-anonymous search-result stream playback passed device checks. Resolved search
-results play through the Media3 service (HLS AAC fallback on networks where the
-visionOS progressive URLs are cut off around 1 MiB).
+anonymous search-result stream playback passed device checks. The UI shell was
+ported to the Claude prototype design in `app/src/ui/` (desktop-previewed;
+Android device smoke of the new shell pending). Resolved search results play
+through the Media3 service (HLS AAC fallback on networks where the visionOS
+progressive URLs are cut off around 1 MiB).
 
-## Repository layout (as of 2026-12-20)
+## Repository layout (as of 2026-12-21)
 
 `frust create app --platforms android` produced the app package at `app/`
 (crate `ytm_android`, Android application ID `dev.ytmrs.ytm_android`) with exact
@@ -23,12 +25,16 @@ The repository is now a Cargo workspace (D-008):
   search requests off the UI thread, paginates continuations, and lazily opens
   the core over an app-private `FileStore`
   (`frust::paths::data_dir()/ytm-android/web-state.json`, falling back to
-  `MemoryStore`); `app/src/screens/search.rs` renders explicit states and rows;
-  `app/src/playback.rs` owns the UI-facing `PlaybackSession`, process-cached
-  snapshot, `PlaybackResolver` task, and the JNI command/callback bridge;
-  `app/src/api.rs` shares one lazily opened core `Api` over the app-private
-  store between search and stream resolution; `app/src/screens/home.rs` renders
-  the playback card;
+  `MemoryStore`); `app/src/ui/` holds the Claude-designed shell (theme, path
+  icons, widgets, generated placeholder art, Home/Explore/Search/Library
+  screens, stacked pages, Now Playing and mini player); `app/src/search.rs`
+  connects the search screen to the real catalog session; `app/src/state.rs`
+  owns tabs, page stack, sheet/back handling and the sample `DemoSource`; and
+  `app/src/player.rs` mirrors the authoritative playback snapshot and sends
+  typed transport commands. `app/src/playback.rs` owns the UI-facing
+  `PlaybackSession`, process-cached snapshot, `PlaybackResolver` task, and the
+  JNI command/callback bridge; `app/src/api.rs` shares one lazily opened core
+  `Api` over the app-private store between search and stream resolution;
 - `crates/ytm-core`: UI-free portable core extracted from upstream `ytm-rs`
   (models, locale, typed `CoreError`, injectable transport/store, anonymous
   search, anonymous audio stream resolution with HLS fallback in
@@ -156,7 +162,8 @@ pub struct PlaybackSnapshot {
 duration; `PlaybackSource` adds the resolved stream URL (redacted in `Debug`),
 MIME type, and fetching user agent; `PlaybackCommand` carries
 `StartTestQueue`, `PlayQueue(Vec<PlaybackSource>)`, `Play`, `Pause`,
-`SeekTo(u64)`, `Next`, `Previous`, and `Stop`.
+`SeekTo(u64)`, `Next`, `Previous`, `SetRepeat(RepeatMode)`,
+`SetShuffle(bool)`, and `Stop`.
 
 - Android adapter translates commands to Media3 `Player` calls on the service.
 - MediaSession metadata: title, artist, album, duration (artwork URI comes with
@@ -204,10 +211,14 @@ MIME type, and fetching user agent; `PlaybackCommand` carries
   the original track's `YT-EXT-AUDIO-CONTENT-ID` via `URI`), returning
   `mime_type = "application/x-mpegURL"`; if HLS fails it falls back to iOS
   Producer.
-- `app/src/screens/search.rs` makes result rows pressable: tapping resolves the
+- `app/src/ui/search.rs` makes result rows pressable: tapping resolves the
   track off the UI thread through `PlaybackResolver` and sends a single-item
   `PlayQueue`; the UI shows resolving/error state and highlights the
-  selected/current row.
+  selected/current row. The rest of the shell uses the Claude palette and
+  layout; demo shelves/collections/library cards remain clearly-marked sample
+  content while the Now Playing mini bar and full player drive the real
+  `PlaybackSnapshot`/commands (including repeat/shuffle via
+  `ACTION_SET_REPEAT`/`ACTION_SET_SHUFFLE`).
 - `PlaybackService.parseQueueSources` creates per-item `ProgressiveMediaSource`
   or `HlsMediaSource` (pinned `androidx.media3:media3-exoplayer-hls:1.11.0`)
   over a `DefaultHttpDataSource.Factory` using each source's user agent, with

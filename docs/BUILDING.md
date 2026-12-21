@@ -322,7 +322,42 @@ Same gate commands as section 6, then rebuild/install the debug APK with
   and iOS Producer playback (fixture-only). Network loss during real playback
   not forced.
 
-### 8. Earlier checks
+### 8. Claude UI port — debug APK + desktop preview (2026-12-21)
+
+Code: replaced the baseline Material shell with the Claude prototype modules in
+`app/src/ui/` plus `model.rs`, `source.rs`, `state.rs`, `player.rs`; wired the
+new search screen to the real `SearchSession`/`PlaybackResolver`, mirrored
+`PlaybackSnapshot` in `Player`, and added `SetRepeat`/`SetShuffle` commands
+through JNI/Kotlin (`PlaybackBridge`/`PlaybackService`). Rest of the UI uses
+the dark ytm-rs palette, custom path icons, generated placeholder art, and
+explicit sample/not-connected notices for demo shelves and unimplemented
+features.
+
+Same gate commands as section 6, plus the desktop preview:
+
+```bash
+cargo run -p ytm_android          # on X11 desktop preview, verified via xwd/ffmpeg screenshots
+```
+
+- Results: fmt **pass**; host clippy **pass**, 0 warnings; tests **pass**
+  (ytm-core 40 unit + 8 search integration + 5 stream integration,
+  ytm_android 14 unit, 0 failed); NDK clippy **pass**, 0 warnings.
+- Gradle: **BUILD SUCCESSFUL in 1m 1s** (67 tasks; `compileDebugKotlin`
+  compiled updated `PlaybackBridge`/`PlaybackService`).
+- Artifact: `app/build/android/app/outputs/apk/debug/app-debug.apk` —
+  45,828,013 bytes, SHA-256
+  `9940213d36ead603a7a3b531eabf8db9b72603037486cb48aeee0a8cc9291d79`.
+- Device: `adb devices` was empty during this milestone and wireless endpoints
+  refused connections, so `adb install`/device smoke did **not** run; the
+  previous device evidence in section 7 still applies to Media3/search playback
+  but not to the new shell or repeat/shuffle controls.
+- Desktop preview: `cargo run -p ytm_android` launched a Frust window
+  (1333x1000 on display `:0.0`); screenshots and XTest input verified Home,
+  Explore, Library, empty Search, live anonymous search for `blinding lights`
+  with real result rows, and the song options sheet. Playback is intentionally
+  unavailable on non-Android hosts.
+
+### 9. Earlier checks
 
 | Check | Result |
 |---|---|

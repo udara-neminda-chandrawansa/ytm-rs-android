@@ -1,7 +1,7 @@
 # Status
 
-**Phase:** 5 — anonymous search-result playback through Media3/MediaSession device-verified (ytm-rs stream resolver + HLS fallback); M3E design and remaining maturity-gate items pending
-**Updated:** 2026-12-20
+**Phase:** 5 — Claude UI ported to the Frust app shell (desktop-previewed; Android device smoke pending); anonymous search-result playback remains device-verified from the prior milestone
+**Updated:** 2026-12-21
 
 ## Completed
 
@@ -341,23 +341,106 @@ Verification after stream adapter/search playback (2026-12-20):
 | `adb -s HA1NT3H4 install -r app/build/android/app/outputs/apk/debug/app-debug.apk` | `Success` |
 | live search row tap + `dumpsys media_session` + `dumpsys notification` + logcat scan | playing/seek/background/lock-screen/stop verified; 0 URL leakage strings |
 
+### Phase 5: Claude UI port (2026-12-21)
+
+- Replaced the baseline Material 3 scaffold/screens (`app/src/app.rs`,
+  `app/src/screens/`, `app/src/theme.rs`) with the Claude UI prototype from
+  `app/claude-src/`: `app/src/ui/{mod,theme,icons,widgets,art,home,explore,
+  search,library,pages,now_playing}.rs`, `app/src/model.rs`,
+  `app/src/source.rs`, `app/src/state.rs`, and `app/src/player.rs`.
+  `app/claude-src/` itself was left untouched as the reference prototype.
+- Visual shell matches the prototype: dark palette from ytm-rs
+  (`BG`/`SURFACE`/`BAR`/`CHIP`/`TEXT`/`RED`), custom SVG path icons, `ytm-rs`
+  Home header/chips/shelves, Explore moods, search field/filter pills, Library
+  tabs/grid, stacked Collection/Settings/Together pages, full-screen Now
+  Playing with Cover/Lyrics/Up next, mini player over the tab bar, song options
+  sheet, generated gradient cover art, and Android back-button fallback wired
+  through `AppState` (`wire_back`, `go_back`, `wants_back`).
+- Kept the real search and playback wiring:
+  - `AppState::with_sessions` attaches the production `SearchSession`,
+    `PlaybackSession`, and `PlaybackResolver`; `app/src/search.rs` tests were
+    updated to mount the new `ui::root` shell.
+  - `app/src/ui/search.rs` renders the Claude search design over the real
+    anonymous catalog session: debounced input, loading/error/empty/ready
+    states, Retry, Load more, compact plays formatting, highlighted current or
+    resolving row, and song options sheet on the overflow button.
+  - Tapping a real result row resolves its stream off-thread and sends
+    `PlaybackCommand::PlayQueue` to the existing Media3 service. The new
+    `Player` mirrors the authoritative `PlaybackSnapshot` (queue, current
+    track, status, position, repeat, shuffle) and forwards Play/Pause,
+    Previous/Next, seek, repeat cycle, and shuffle toggle as typed
+    `PlaybackCommand`s.
+  - Added `PlaybackCommand::SetRepeat(RepeatMode)` and
+    `PlaybackCommand::SetShuffle(bool)` in `ytm-core`, JNI forwarding in
+    `app/src/playback.rs`, `PlaybackBridge.setRepeat`/`setShuffle`, and
+    `PlaybackService` handling for `ACTION_SET_REPEAT`/`ACTION_SET_SHUFFLE`
+    setting ExoPlayer `repeatMode`/`shuffleModeEnabled` and emitting snapshots.
+  - Demo shelves/collections/library cards use generated placeholder art and
+    `DemoSource` sample metadata; tapping them shows an explicit "sample
+    content / Search to play real tracks" notice instead of faking playback.
+    Lyrics, Up next, sign-in, radio, play-next queue insertion, download, and
+    Listen together show explicit placeholder/not-connected states.
+- Tests: `app/src/state.rs` covers default/search/back/page-stack/tab-clear
+  state; `app/src/player.rs` covers snapshot sync and transport command
+  forwarding (Play/Pause, Next/Previous, Seek, Repeat, Shuffle);
+  `app/src/playback.rs` command-forwarding test includes the new repeat/shuffle
+  commands.
+- APK rebuilt (`frust build apk --debug --target-platform android-arm64`) —
+  **BUILD SUCCESSFUL**; Gradle `compileDebugKotlin` compiled the updated bridge
+  and service.
+- Verification limit: no Android device was attached during this milestone
+  (`adb devices` empty; wireless endpoints refused connection), so the new
+  debug APK could not be installed/smoke-tested on `HA1NT3H4`. Instead the
+  same Rust UI was run in the desktop preview (`cargo run -p ytm_android` on
+  X11 display `:0.0`) and inspected via `xwd`/`ffmpeg` screenshots: Home with
+  header/chips/Quick picks/Mixed for you, Explore with New releases/Charts/
+  Moods, Library grid, empty Search, live anonymous search for
+  `blinding lights` showing real rows with plays counts, and the song options
+  sheet all matched the Claude prototype layout. Desktop preview playback is
+  intentionally unavailable on non-Android hosts, so Media3 playback on device
+  remains from the prior verified milestone and the new repeat/shuffle extras
+  are host-tested only.
+
+Verification after Claude UI port (2026-12-21):
+
+| Command | Result |
+|---|---|
+| `cargo fmt --all -- --check` | pass |
+| `cargo clippy --locked --workspace --all-targets -- -D warnings` | pass — 0 warnings |
+| `cargo test --locked --workspace` | pass — ytm-core 40 unit + 8 search integration + 5 stream integration; ytm_android 14 unit; 0 failed |
+| `source scripts/android-env.sh && cargo ndk -t arm64-v8a --platform 29 clippy --locked --workspace --all-targets -- -D warnings` | pass — 0 warnings |
+| `cd app && source ../scripts/android-env.sh && frust build apk --debug --target-platform android-arm64` | **BUILD SUCCESSFUL**; APK 45,828,013 bytes, SHA-256 `9940213d36ead603a7a3b531eabf8db9b72603037486cb48aeee0a8cc9291d79` |
+| `adb -s HA1NT3H4 install -r app/build/android/app/outputs/apk/debug/app-debug.apk` | **not run** — no device attached (`adb devices` empty; `adb connect` to local wireless endpoints refused) |
+| desktop preview `cargo run -p ytm_android` + X11 screenshot capture | Home/Explore/Library/Search/song-sheet rendered and live anonymous search returned real `blinding lights` rows; playback unavailable on desktop by design |
+| Android device smoke of new UI + repeat/shuffle controls | **pending** — requires reconnecting `HA1NT3H4` or another device |
+
 ## Not done / limitations
 
+- **Claude UI Android device smoke pending**: the new shell/APK was built and
+  desktop-previewed but not installed/launched on Android because no device was
+  attached during the milestone. Existing playback device evidence (above) was
+  gathered on the previous Material-shell build; the new screen controls and
+  `SetRepeat`/`SetShuffle` service extras have not yet been exercised on
+  hardware.
 - **Remaining Frust maturity gate items**: release build not built/signed
   (`frust build apk --release` requires signing config); accessibility
   (labels/focus order/touch targets) not audited; large-font/narrow-phone
-  overflow checks not run; no artwork/images UI yet to exercise image loading;
-  list performance not profiled beyond scrolling and `Load more`; nested-screen
-  back behavior not applicable yet.
-- No emulator/system image installed (physical tablet substitutes).
-- Minor UX observation: resuming from background while the search field remains
-  focused re-shows the IME (content resizes correctly).
-- No M3E Canvas design yet (Phase 2); shell uses baseline Material 3 colours only.
-- Home feed, Library, signed-in account flows, and artwork images are not
-  implemented. Anonymous search-result tracks play one at a time through the
-  Media3/MediaSession service; building multi-track queues from search/albums,
-  repeat/shuffle UI, stream expiry re-resolution, and artwork metadata remain.
-  Playback is anonymous-only (no Premium/PO-token/signed-in paths); `rodio`
+  overflow checks not run; list performance not profiled; generated gradient
+  placeholder covers are drawn locally (no `frust-network-image` loading of
+  real thumbnails yet).
+- No emulator/system image installed (physical tablet substitutes when
+  attached).
+- Home/Explore shelves, Library grid, collection detail tracks, moods, and
+  cover art are sample `DemoSource` content with generated art. Tapping sample
+  tracks/collections explains they are sample content instead of pretending to
+  play. Real home feed, library/account data, artwork URLs, lyrics, radio,
+  queue insertion ("Play next"), downloads, sign-in, and Listen together are not
+  connected yet; those controls show explicit placeholders/notices.
+- Anonymous synchronous search returns song rows only; Album/Artist/Playlist
+  filters show an explicit not-connected notice. Search result streaming works
+  through the prior single-item `PlayQueue` Media3 path; multi-track queue
+  building, stream-expiry re-resolution, and artwork metadata remain.
+- Playback is anonymous-only (no Premium/PO-token/signed-in paths); `rodio`
   remains desktop-only.
 - Playback hardware coverage gaps: noisy unplug/headset unplug not exercised on
   a physical headset (configured in ExoPlayer; shell broadcast is protected),
@@ -366,17 +449,18 @@ Verification after stream adapter/search playback (2026-12-20):
   not exercised, and runtime error/retry UI not forced on device. Network loss
   during real stream playback was not forced.
 - Artwork URLs/thumbs parsed by `ytm-core` are stored as data, not rendered.
-- Debug APK grew from 22 MB → 41 MB → 45 MB as shell/network/Media3 code was
-  added; ~17.4 MB of unexplained zip gap before `AndroidManifest.xml` remains,
-  unchanged from earlier builds — inspect before release sizing claims.
+- Debug APK was 45,828,013 bytes with the Claude UI shell; inspect the earlier
+  ~17.4 MB unexplained zip gap before release sizing claims.
 - Upstream ytm-rs tests not run (missing desktop system libraries; read-only
   reference clone was never modified).
 
 ## Next concrete action
 
-1. Expand the playback slice: multi-track queues from search results, repeat/
-   shuffle UI and queue controls, stream-expiry re-resolution, artwork in
-   MediaSession metadata, and network-loss/recovery coverage.
-2. Complete remaining maturity-gate items as they become applicable
-   (accessibility audit, large-font check, release signing/build, nested-screen
-   back, artwork image loading, list profiling).
+1. Reconnect `HA1NT3H4` (or another Android device) and run the device smoke
+   test for the Claude UI: install/launch the debug APK, check tab/page/back
+   navigation, keyboard search for real rows, tap-to-play through Media3,
+   mini player/Now Playing controls including repeat/shuffle, background/lock
+   screen, and logcat hygiene (no credentials or stream URL strings).
+2. Then continue playback breadth: multi-track queues/Play next, artwork
+   loading via a gated image plugin, stream-expiry re-resolution, and
+   network-loss/recovery coverage.
