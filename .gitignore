@@ -26,3 +26,4 @@ Cargo.lock.bak
 .DS_Store
 *.swp
 .vscode/
+claude-src/
