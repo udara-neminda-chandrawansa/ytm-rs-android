@@ -135,6 +135,39 @@ fn filtered_page(v: &Value) -> SearchPage {
     }
 }
 
+fn mixed_page(v: &Value) -> SearchPage {
+    let mut page = filtered_page(v);
+    let sections = arr(
+        &v["contents"]["tabbedSearchResultsRenderer"]["tabs"][0]["tabRenderer"]["content"]["sectionListRenderer"]
+            ["contents"],
+    );
+    for section in sections {
+        if let Some(card) = top_card(&section["musicCardShelfRenderer"]) {
+            page.cards.push(card);
+        }
+        for item in arr(&section["itemSectionRenderer"]["contents"]) {
+            let row = &item["musicResponsiveListItemRenderer"];
+            if let Some(track) = list_item(row) {
+                page.tracks.push(track);
+            } else if let Some(card) = list_card(row) {
+                page.cards.push(card);
+            }
+        }
+    }
+    page
+}
+
+/// The unfiltered search: ranked song rows plus album, artist and playlist cards.
+pub async fn search_page(api: &Api, query: &str) -> Result<SearchPage, CoreError> {
+    let body = json!({ "query": query });
+    let v = if api.is_signed_in() {
+        api.call_signed_in("search", body).await?
+    } else {
+        api.call("search", body).await?
+    };
+    Ok(mixed_page(&v))
+}
+
 /// The songs for an anonymous search, with the token for its next page.
 pub async fn search_songs_page(api: &Api, query: &str) -> Result<SearchPage, CoreError> {
     let body = json!({ "query": query, "params": Filter::Songs.params() });
@@ -161,7 +194,7 @@ pub async fn search_filtered_page(
     Ok(filtered_page(&v))
 }
 
-/// The page after `token`: the songs a filtered search listed next.
+/// The page after `token`: the next rows and cards in an unfiltered search.
 pub async fn search_more(api: &Api, token: &str) -> Result<SearchPage, CoreError> {
     let body = json!({ "continuation": token });
     let v = if api.is_signed_in() {
@@ -169,7 +202,7 @@ pub async fn search_more(api: &Api, token: &str) -> Result<SearchPage, CoreError
     } else {
         api.call("search", body).await?
     };
-    Ok(track_page(&v))
+    Ok(filtered_page(&v))
 }
 
 /// The next page of an album, artist or playlist filtered search.

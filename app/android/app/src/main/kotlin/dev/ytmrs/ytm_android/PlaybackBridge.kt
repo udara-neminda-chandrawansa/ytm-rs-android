@@ -26,7 +26,7 @@ object PlaybackBridge {
     /** The host context could not start the service (for example, a platform restriction). */
     const val ERROR_START_FAILED = -1
 
-    /** The service is not running; only [startTestQueue] or [playQueue] may start it. */
+    /** The service is not running; only [playQueue] may start it. */
     const val ERROR_NOT_RUNNING = -2
 
     /** The queue payload was empty or malformed. */
@@ -35,10 +35,6 @@ object PlaybackBridge {
     /** Kotlin -> Rust snapshot callback, implemented by the Rust JNI export. */
     @JvmStatic
     external fun nativeOnState(snapshotJson: String)
-
-    @JvmStatic
-    fun startTestQueue(context: Context): Int =
-        send(context, PlaybackService.ACTION_START_TEST_QUEUE, startService = true)
 
     @JvmStatic
     fun playQueue(context: Context, itemsJson: String): Int {

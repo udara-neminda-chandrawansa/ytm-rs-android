@@ -204,8 +204,6 @@ impl PlaybackSnapshot {
 /// Commands the UI sends to the authoritative platform playback service.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum PlaybackCommand {
-    /// Load the bundled synthesized test queue and start playing it.
-    StartTestQueue,
     /// Replace the queue with resolved tracks and start playing the first one.
     PlayQueue(Vec<PlaybackSource>),
     Play,
@@ -243,20 +241,20 @@ mod tests {
         let snapshot = PlaybackSnapshot {
             status: PlaybackStatus::Playing,
             current: Some(PlaybackItem {
-                id: "test-tone-a".to_string(),
-                title: "POC Tone A".to_string(),
-                artist: "ytm-rs-android".to_string(),
-                album: Some("Playback POC".to_string()),
+                id: "song-a".to_string(),
+                title: "Song A".to_string(),
+                artist: "Artist".to_string(),
+                album: Some("Album".to_string()),
                 duration_ms: Some(12_000),
             }),
             position_ms: 1_500,
             duration_ms: Some(12_000),
             buffered_ms: Some(12_000),
             queue: vec![PlaybackItem {
-                id: "test-tone-a".to_string(),
-                title: "POC Tone A".to_string(),
-                artist: "ytm-rs-android".to_string(),
-                album: Some("Playback POC".to_string()),
+                id: "song-a".to_string(),
+                title: "Song A".to_string(),
+                artist: "Artist".to_string(),
+                album: Some("Album".to_string()),
                 duration_ms: Some(12_000),
             }],
             current_index: Some(0),

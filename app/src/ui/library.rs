@@ -1,8 +1,8 @@
-use frust::{CrossAxisAlignment, EdgeInsets, Padding, any, column, row, scroll_view};
+use frust::{CrossAxisAlignment, EdgeInsets, Padding, any, column, scroll_view};
 
 use super::theme;
 use super::widgets::*;
-use crate::model::{CardKind, Track};
+use crate::model::Track;
 use crate::state::{AppState, LibTab};
 
 fn song_list(s: &mut AppState, tracks: Vec<Track>, empty: &str) -> Vec<Node> {
@@ -22,23 +22,6 @@ fn song_list(s: &mut AppState, tracks: Vec<Track>, empty: &str) -> Vec<Node> {
         .collect()
 }
 
-fn grid(s: &mut AppState, kind: CardKind) -> Vec<Node> {
-    let cards = s.source.cards(kind);
-    cards
-        .chunks(2)
-        .map(|pair| {
-            let mut line = row().gap(14.0);
-            for card in pair {
-                line = line.flex(1, centered(card_tile(s, card, 156.0)));
-            }
-            if pair.len() == 1 {
-                line = line.flex(1, gap(1.0));
-            }
-            any(Padding(EdgeInsets::symmetric(GUTTER, 8.0), line))
-        })
-        .collect()
-}
-
 pub fn view(s: &mut AppState) -> Node {
     use LibTab as T;
     let tabs = [
@@ -52,24 +35,22 @@ pub fn view(s: &mut AppState) -> Node {
     .map(|(t, name)| pill(name, s.lib_tab == t, move |s| s.lib_tab = t))
     .collect();
     let body = match s.lib_tab {
-        T::Playlists => grid(s, CardKind::Playlist),
-        T::Albums => grid(s, CardKind::Album),
-        T::Artists => grid(s, CardKind::Artist),
-        T::Songs => {
-            let all = s.source.songs();
-            song_list(s, all, "No saved songs yet.")
-        }
+        T::Playlists => song_list(s, Vec::new(), "No playlists saved on this device."),
+        T::Albums => song_list(s, Vec::new(), "No albums saved on this device."),
+        T::Artists => song_list(s, Vec::new(), "No artists saved on this device."),
+        T::Songs => song_list(s, s.player.queue.clone(), "Play a song to add it here."),
         T::Liked => {
             let liked = s
-                .source
-                .songs()
-                .into_iter()
-                .filter(|t| s.liked.contains(&t.id))
+                .player
+                .queue
+                .iter()
+                .filter(|track| s.liked.contains(&track.id))
+                .cloned()
                 .collect();
             song_list(
                 s,
                 liked,
-                "Songs you like show up here. Tap the heart on Now playing.",
+                "Songs you like in the current queue show up here.",
             )
         }
     };

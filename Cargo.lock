@@ -1251,6 +1251,26 @@ dependencies = [
 ]
 
 [[package]]
+name = "frust-network-image"
+version = "0.6.9"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "0a426b1131eeaec4f247caa0b8d3fe1b0da24efe4d31845d22653dcf219b57c5"
+dependencies = [
+ "frust-paths",
+ "frust-ui",
+ "futures-util",
+ "image",
+ "log",
+ "reqwest",
+ "rustls",
+ "serde",
+ "serde_json",
+ "sha2",
+ "thiserror 2.0.21",
+ "webpki-roots",
+]
+
+[[package]]
 name = "frust-paths"
 version = "0.6.9"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -3660,6 +3680,7 @@ dependencies = [
  "base64 0.23.1",
  "bytes",
  "futures-core",
+ "futures-util",
  "h2",
  "http",
  "http-body",
@@ -3679,12 +3700,14 @@ dependencies = [
  "sync_wrapper",
  "tokio",
  "tokio-rustls",
+ "tokio-util",
  "tower",
  "tower-http",
  "tower-service",
  "url",
  "wasm-bindgen",
  "wasm-bindgen-futures",
+ "wasm-streams",
  "web-sys",
 ]
 
@@ -4707,6 +4730,19 @@ dependencies = [
 ]
 
 [[package]]
+name = "wasm-streams"
+version = "0.5.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "9d1ec4f6517c9e11ae630e200b2b65d193279042e28edd4a2cda233e46670bbb"
+dependencies = [
+ "futures-util",
+ "js-sys",
+ "wasm-bindgen",
+ "wasm-bindgen-futures",
+ "web-sys",
+]
+
+[[package]]
 name = "wayland-backend"
 version = "0.3.17"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -5620,6 +5656,7 @@ name = "ytm_android"
 version = "0.1.0"
 dependencies = [
  "frust-material",
+ "frust-network-image",
  "frust-plugin",
  "frust-ui",
  "jni 0.22.5",

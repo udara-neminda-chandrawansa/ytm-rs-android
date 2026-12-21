@@ -300,14 +300,6 @@ mod android {
                 run_jni(env, "PlaybackBridge", |env| {
                     let context_arg = JValue::Object(context);
                     match &command {
-                        PlaybackCommand::StartTestQueue => env
-                            .call_static_method(
-                                class,
-                                jni_str!("startTestQueue"),
-                                jni_sig!("(Landroid/content/Context;)I"),
-                                &[context_arg],
-                            )?
-                            .i(),
                         PlaybackCommand::PlayQueue(_) => {
                             let payload = env.new_string(queue_json.as_deref().unwrap_or("[]"))?;
                             env.call_static_method(
@@ -548,7 +540,7 @@ mod tests {
     fn commands_are_forwarded_to_the_backend() {
         let backend = Arc::new(FakeBackend::default());
         let session = PlaybackSession::start_with(backend.clone(), PlaybackSnapshot::default());
-        session.command(PlaybackCommand::StartTestQueue);
+        session.command(PlaybackCommand::Play);
         session.command(PlaybackCommand::Pause);
         session.command(PlaybackCommand::SeekTo(2_500));
         session.command(PlaybackCommand::Next);
@@ -559,7 +551,7 @@ mod tests {
         assert_eq!(
             *backend.sent.lock().unwrap(),
             vec![
-                PlaybackCommand::StartTestQueue,
+                PlaybackCommand::Play,
                 PlaybackCommand::Pause,
                 PlaybackCommand::SeekTo(2_500),
                 PlaybackCommand::Next,
@@ -576,7 +568,7 @@ mod tests {
     fn service_snapshots_update_the_reactive_state() {
         let backend = Arc::new(FakeBackend::default());
         let session = PlaybackSession::start_with(backend, PlaybackSnapshot::default());
-        let next = snapshot_with_title("POC Tone A");
+        let next = snapshot_with_title("Song A");
         update_from_service(next.clone());
         assert_eq!(session.snapshot(), next);
         assert_eq!(

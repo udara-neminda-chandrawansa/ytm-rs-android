@@ -25,12 +25,12 @@ The repository is now a Cargo workspace (D-008):
   search requests off the UI thread, paginates continuations, and lazily opens
   the core over an app-private `FileStore`
   (`frust::paths::data_dir()/ytm-android/web-state.json`, falling back to
-  `MemoryStore`); `app/src/ui/` holds the Claude-designed shell (theme, path
-  icons, widgets, generated placeholder art, Home/Explore/Search/Library
-  screens, stacked pages, Now Playing and mini player); `app/src/search.rs`
-  connects the search screen to the real catalog session; `app/src/state.rs`
-  owns tabs, page stack, sheet/back handling and the sample `DemoSource`; and
-  `app/src/player.rs` mirrors the authoritative playback snapshot and sends
+  `MemoryStore`); `app/src/home.rs`, `explore.rs`, and `collection.rs` own the
+  other off-thread catalog sessions; `app/src/ui/` holds the Claude-designed
+  shell (theme, path icons, widgets, network thumbnails with generated fallback
+  art, Home/Explore/Search/Library screens, stacked pages, Now Playing and mini
+  player); `app/src/state.rs` owns tabs, page stack, sheet/back handling and
+  session slots; and `app/src/player.rs` mirrors the authoritative playback snapshot and sends
   typed transport commands. `app/src/playback.rs` owns the UI-facing
   `PlaybackSession`, process-cached snapshot, `PlaybackResolver` task, and the
   JNI command/callback bridge; `app/src/api.rs` shares one lazily opened core
@@ -44,8 +44,7 @@ The repository is now a Cargo workspace (D-008):
 - `app/android/app/src/main/kotlin/dev/ytmrs/ytm_android/PlaybackService.kt`:
   authoritative Media3 `MediaSessionService` + ExoPlayer owner;
   `PlaybackBridge.kt`: static JNI command bridge and `nativeOnState` callback;
-- `scripts/gen-playback-test-tones.py`: generates the two original synthesized
-  WAV assets in `app/android/app/src/main/assets/`.
+- `scripts/android-env.sh`: selects the pinned user-local Android toolchain.
 
 Run Cargo/Gradle from `app/` for Frust APK commands (its `.cargo/config.toml` is
 read relative to the working directory); run workspace checks from the root.
@@ -161,7 +160,7 @@ pub struct PlaybackSnapshot {
 `PlaybackItem` carries id, title, artist, optional album, and optional
 duration; `PlaybackSource` adds the resolved stream URL (redacted in `Debug`),
 MIME type, and fetching user agent; `PlaybackCommand` carries
-`StartTestQueue`, `PlayQueue(Vec<PlaybackSource>)`, `Play`, `Pause`,
+`PlayQueue(Vec<PlaybackSource>)`, `Play`, `Pause`,
 `SeekTo(u64)`, `Next`, `Previous`, `SetRepeat(RepeatMode)`,
 `SetShuffle(bool)`, and `Stop`.
 
@@ -193,8 +192,9 @@ MIME type, and fetching user agent; `PlaybackCommand` carries
   `retryable` flag, and `AudioDeviceCallback` reports the current output route.
 - The service is only started from the foreground UI; transport controls from
   notification/lock screen/media buttons drive the same session.
-- The POC plays two original synthesized 12 s WAV tones bundled in assets (see
-  `NOTICE.md`); `rodio` remains desktop-only and is not used.
+- The POC used two original synthesized 12 s WAV tones bundled in assets. The
+  test queue, generator, and assets were removed after real stream playback was
+  connected; `rodio` remains desktop-only and is not used.
 
 ### Anonymous search-result stream playback (2026-12-20)
 
@@ -218,9 +218,10 @@ MIME type, and fetching user agent; `PlaybackCommand` carries
 - `app/src/ui/search.rs` makes result rows pressable: tapping resolves the
   track off the UI thread through `PlaybackResolver` and sends a single-item
   `PlayQueue`; the UI shows resolving/error state and highlights the
-  selected/current row. The rest of the shell uses the Claude palette and
-  layout; demo shelves/collections/library cards remain clearly-marked sample
-  content while the Now Playing mini bar and full player drive the real
+  selected/current row. Unfiltered search returns mixed tracks and cards;
+  album/artist/playlist cards open real collection sessions, and song cards
+  resolve directly. Home and Explore use the same target routing and real
+  thumbnails. The Now Playing mini bar and full player drive the real
   `PlaybackSnapshot`/commands (including repeat/shuffle via
   `ACTION_SET_REPEAT`/`ACTION_SET_SHUFFLE`).
 - `PlaybackService.parseQueueSources` creates per-item `ProgressiveMediaSource`

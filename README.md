@@ -17,15 +17,16 @@
 - Real YouTube Music Google sign-in via Android WebView, `SAPISIDHASH` request
   signing, cookie rotation, and Keystore-backed session persistence (host-tested
   and APK-built; Android device smoke pending).
-- Anonymous catalog search with debounced requests, continuation paging, retry,
-  and app-private caching.
-- Dynamic YouTube Music Home feed for signed-in or anonymous sessions, with
-  mood-chip filtering, continuation paging, and retry.
+- Dynamic mixed catalog search with song/album/artist/playlist filters,
+  debounced requests, continuation paging, retry, and app-private caching.
+- Dynamic YouTube Music Home and Explore feeds for signed-in or anonymous
+  sessions, with mood-chip filtering, catalog/collection navigation,
+  continuation paging, and retry.
 - Real search-result playback through a Rust stream adapter and Android Media3.
 - Background playback, MediaSession controls, lock-screen controls, and audio
   focus handling.
 - Material-inspired Rust UI with Home, Explore, Search, Library, Now Playing,
-  queue controls, and generated placeholder art.
+  queue controls, and real thumbnail loading with local fallback art.
 - Platform-neutral playback and catalog logic isolated in `ytm-core`.
 - Typed errors and fixture-backed tests that do not require live endpoints.
 
@@ -116,8 +117,8 @@ must not be printed or committed.
 
 - The M3E Canvas design export and screenshots are not yet present.
 - The latest Claude UI shell needs Android device smoke testing.
-- Lyrics, downloads, radio, queue insertion, and Listen Together
-  contain placeholders rather than connected implementations.
+- Lyrics, downloads, radio, queue insertion, signed-in Library browsing, and
+  Listen Together contain placeholders rather than connected implementations.
 - Release signing is not configured in this repository.
 
 ## Contributing

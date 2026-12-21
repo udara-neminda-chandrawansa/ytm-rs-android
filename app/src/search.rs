@@ -15,7 +15,7 @@ use std::time::Duration;
 use frust::{AsyncValue, Get, GetUntracked, UseTask, use_task};
 use ytm_core::{
     Card, CoreError, Filter as CoreFilter, SearchPage, Track, search_filtered_more,
-    search_filtered_page, search_more, search_songs_page,
+    search_filtered_page, search_more, search_page, search_songs_page,
 };
 
 use crate::api::ApiProvider;
@@ -166,7 +166,9 @@ async fn execute_request(
             }
             frust::time::sleep(SEARCH_DEBOUNCE).await;
             let api = provider.get()?;
-            if all || filter == CoreFilter::Songs {
+            if all {
+                search_page(&api, &query).await
+            } else if filter == CoreFilter::Songs {
                 search_songs_page(&api, &query).await
             } else {
                 search_filtered_page(&api, &query, filter).await

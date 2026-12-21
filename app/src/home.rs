@@ -5,7 +5,7 @@ use std::rc::Rc;
 
 use frust::{AsyncValue, Get, GetUntracked, UseTask, use_task};
 use ytm_core::{
-    CoreError, HomePage, Shelf as CoreShelf, ShelfKind as CoreShelfKind, Target,
+    Card as CoreCard, CoreError, HomePage, Shelf as CoreShelf, ShelfKind as CoreShelfKind, Target,
     Track as CoreTrack, home, home_more,
 };
 
@@ -95,14 +95,18 @@ async fn execute_request(
         HomeRequest::Initial(params) => home(&api, params.as_deref()).await,
         HomeRequest::More { token, previous } => {
             let page = home_more(&api, &token).await?;
-            let mut shelves = previous.shelves;
-            shelves.extend(page.shelves);
-            Ok(HomePage {
-                chips: Vec::new(),
-                shelves,
-                continuation: page.continuation,
-            })
+            Ok(merge_more(previous, page))
         }
+    }
+}
+
+fn merge_more(previous: HomePage, page: HomePage) -> HomePage {
+    let mut shelves = previous.shelves;
+    shelves.extend(page.shelves);
+    HomePage {
+        chips: previous.chips,
+        shelves,
+        continuation: page.continuation,
     }
 }
 
@@ -121,31 +125,31 @@ pub fn ui_track(track: &CoreTrack) -> Track {
         album,
         duration: track.duration.unwrap_or(0),
         plays: short_plays(track.plays),
+        thumbs: track.thumbs.clone(),
         core_track: Some(track.clone()),
+    }
+}
+
+pub fn ui_card(card: &CoreCard) -> Card {
+    let (kind, id) = match &card.target {
+        Target::Song(track) => (CardKind::Song, track.id.clone()),
+        Target::Album(id) => (CardKind::Album, id.clone()),
+        Target::Playlist(id) => (CardKind::Playlist, id.clone()),
+        Target::Artist(id) => (CardKind::Artist, id.clone()),
+    };
+    Card {
+        id,
+        title: card.title.clone(),
+        subtitle: card.subtitle.clone(),
+        kind,
+        thumbs: card.thumbs.clone(),
+        target: card.target.clone(),
     }
 }
 
 pub fn ui_shelf(shelf: &CoreShelf) -> Option<Shelf> {
     let kind = match &shelf.kind {
-        CoreShelfKind::Cards(cards) => ShelfKind::Cards(
-            cards
-                .iter()
-                .map(|card| {
-                    let (kind, id) = match &card.target {
-                        Target::Album(id) => (CardKind::Album, id.clone()),
-                        Target::Playlist(id) => (CardKind::Playlist, id.clone()),
-                        Target::Artist(id) => (CardKind::Artist, id.clone()),
-                        Target::Song(track) => (CardKind::Album, track.id.clone()),
-                    };
-                    Card {
-                        id,
-                        title: card.title.clone(),
-                        subtitle: card.subtitle.clone(),
-                        kind,
-                    }
-                })
-                .collect(),
-        ),
+        CoreShelfKind::Cards(cards) => ShelfKind::Cards(cards.iter().map(ui_card).collect()),
         CoreShelfKind::Songs { tracks, .. } => {
             ShelfKind::Songs(tracks.iter().map(ui_track).collect())
         }
@@ -183,5 +187,98 @@ fn format_compact(plays: u64, unit: u64, suffix: &str) -> String {
         format!("{whole}{suffix}")
     } else {
         format!("{whole}.{tenths}{suffix}")
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use ytm_core::{
+        Card as CoreCard, Chip, HomePage, Shelf as CoreShelf, ShelfKind as CoreShelfKind, Target,
+        Track as CoreTrack,
+    };
+
+    use super::{merge_more, ui_card};
+    use crate::model::CardKind;
+
+    fn shelf(title: &str) -> CoreShelf {
+        CoreShelf {
+            title: title.to_string(),
+            strapline: None,
+            strap_thumb: None,
+            own: false,
+            speed_dial: false,
+            kind: CoreShelfKind::Songs {
+                tracks: Vec::new(),
+                rows: 4,
+                episodes: false,
+            },
+        }
+    }
+
+    #[test]
+    fn continuation_appends_shelves_without_losing_chips() {
+        let previous = HomePage {
+            chips: vec![Chip {
+                title: "Relax".to_string(),
+                params: Some("params".to_string()),
+                selected: true,
+            }],
+            shelves: vec![shelf("First")],
+            continuation: Some("next".to_string()),
+        };
+        let page = HomePage {
+            chips: Vec::new(),
+            shelves: vec![shelf("Second")],
+            continuation: Some("last".to_string()),
+        };
+
+        let merged = merge_more(previous, page);
+        assert_eq!(merged.chips.len(), 1);
+        assert_eq!(merged.chips[0].title, "Relax");
+        assert_eq!(
+            merged
+                .shelves
+                .iter()
+                .map(|shelf| shelf.title.as_str())
+                .collect::<Vec<_>>(),
+            ["First", "Second"]
+        );
+        assert_eq!(merged.continuation.as_deref(), Some("last"));
+    }
+
+    #[test]
+    fn card_mapping_preserves_song_and_collection_targets() {
+        let song = CoreTrack {
+            id: "song-id".to_string(),
+            title: "Song".to_string(),
+            ..CoreTrack::default()
+        };
+        let song_card = ui_card(&CoreCard {
+            title: "Song".to_string(),
+            subtitle: "Artist".to_string(),
+            thumbs: Vec::new(),
+            target: Target::Song(song.clone()),
+            round: false,
+            links: Vec::new(),
+            album: None,
+        });
+        assert_eq!(song_card.kind, CardKind::Song);
+        assert_eq!(song_card.target, Target::Song(song));
+
+        let album_card = ui_card(&CoreCard {
+            title: "Album".to_string(),
+            subtitle: "Artist".to_string(),
+            thumbs: Vec::new(),
+            target: Target::Album("album-id".to_string()),
+            round: false,
+            links: Vec::new(),
+            album: None,
+        });
+        assert_eq!(album_card.kind, CardKind::Album);
+        assert_eq!(
+            album_card.target,
+            Target::Album("album-id".to_string()),
+            "the real browse id must survive UI mapping"
+        );
     }
 }

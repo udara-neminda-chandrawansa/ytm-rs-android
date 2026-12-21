@@ -2,7 +2,6 @@
 
 pub mod model;
 pub mod player;
-pub mod source;
 pub mod state;
 pub mod ui;
 
@@ -92,6 +91,7 @@ frust::app!(
     YtmApp,
     setup = {
         frust_material::install();
+        frust_network_image::NetworkImages::install();
         frust::set_default_theme(ui::theme::theme());
     }
 );

@@ -27,7 +27,7 @@ pub fn mini(s: &mut AppState, track: &Track) -> Node {
             container(SizedBox::<AppState>(None, Some(2.0))).fill(theme::CHIP),
         );
     let info = row()
-        .child(art_view(cover, 44.0, 5.0))
+        .child(art_view(cover, &track.thumbs, 44.0, 5.0))
         .flex(
             1,
             column()
@@ -164,7 +164,7 @@ fn cover_view(s: &mut AppState, track: &Track) -> Node {
     let id = track.id.clone();
     any(column()
         .cross_axis(CrossAxisAlignment::Stretch)
-        .flex(1, centered(art_view(cover, 310.0, 12.0)))
+        .flex(1, centered(art_view(cover, &track.thumbs, 310.0, 12.0)))
         .child(gap(14.0))
         .child(
             row()
@@ -218,7 +218,7 @@ fn queue_view(s: &mut AppState) -> Node {
         col = col.child(tap(
             container(
                 row()
-                    .child(art_view(cover, 46.0, 5.0))
+                    .child(art_view(cover, &track.thumbs, 46.0, 5.0))
                     .flex(
                         1,
                         column()

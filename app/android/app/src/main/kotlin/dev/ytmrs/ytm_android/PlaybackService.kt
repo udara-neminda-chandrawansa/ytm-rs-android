@@ -160,10 +160,6 @@ class PlaybackService : MediaSessionService() {
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
         val action = intent?.action
         when (action) {
-            ACTION_START_TEST_QUEUE -> {
-                startTestQueue()
-                return START_NOT_STICKY
-            }
             ACTION_PLAY_QUEUE -> {
                 playQueue(intent.getStringExtra(EXTRA_QUEUE_JSON))
                 return START_NOT_STICKY
@@ -240,16 +236,6 @@ class PlaybackService : MediaSessionService() {
         isRunning = false
         emitIdleSnapshot()
         super.onDestroy()
-    }
-
-    private fun startTestQueue() {
-        val exoPlayer = player ?: return
-        playbackError = null
-        exoPlayer.setMediaItems(testQueue(), 0, 0L)
-        exoPlayer.prepare()
-        exoPlayer.play()
-        emitSnapshot()
-        updatePositionTicker()
     }
 
     private fun playQueue(itemsJson: String?) {
@@ -363,33 +349,6 @@ class PlaybackService : MediaSessionService() {
             mainHandler.postDelayed(positionTicker, POSITION_INTERVAL_MS)
         }
     }
-
-    private fun testQueue(): List<MediaItem> = listOf(
-        testItem(
-            asset = "test_tone_a.wav",
-            id = "test-tone-a",
-            title = "POC Tone A",
-        ),
-        testItem(
-            asset = "test_tone_b.wav",
-            id = "test-tone-b",
-            title = "POC Tone B",
-        ),
-    )
-
-    private fun testItem(asset: String, id: String, title: String): MediaItem =
-        MediaItem.Builder()
-            .setMediaId(id)
-            .setUri("asset:///$asset")
-            .setMediaMetadata(
-                MediaMetadata.Builder()
-                    .setTitle(title)
-                    .setArtist("ytm-rs-android synthesized test tone")
-                    .setAlbumTitle("Playback POC")
-                    .setDurationMs(TEST_TONE_DURATION_MS)
-                    .build(),
-            )
-            .build()
 
     private fun emitSnapshot() {
         val exoPlayer = player ?: return
@@ -538,7 +497,6 @@ class PlaybackService : MediaSessionService() {
     }
 
     companion object {
-        const val ACTION_START_TEST_QUEUE = "dev.ytmrs.ytm_android.action.START_TEST_QUEUE"
         const val ACTION_PLAY_QUEUE = "dev.ytmrs.ytm_android.action.PLAY_QUEUE"
         const val ACTION_PLAY = "dev.ytmrs.ytm_android.action.PLAY"
         const val ACTION_PAUSE = "dev.ytmrs.ytm_android.action.PAUSE"
@@ -555,7 +513,6 @@ class PlaybackService : MediaSessionService() {
 
         private const val SESSION_ID = "ytm_android_playback_poc"
         private const val POSITION_INTERVAL_MS = 500L
-        private const val TEST_TONE_DURATION_MS = 12_000L
 
         // visionOS client user agent from upstream ytm-rs; used for stream fetches.
         private const val STREAM_USER_AGENT =

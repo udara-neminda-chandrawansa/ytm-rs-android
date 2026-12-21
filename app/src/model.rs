@@ -11,12 +11,14 @@ pub struct Track {
     /// Seconds.
     pub duration: u32,
     pub plays: String,
-    /// Real core track retained for stream resolution; demo rows leave this empty.
+    pub thumbs: Vec<ytm_core::Thumb>,
+    /// Real core track retained for stream resolution; playback snapshots leave this empty.
     pub core_track: Option<ytm_core::Track>,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum CardKind {
+    Song,
     Album,
     Playlist,
     Artist,
@@ -28,6 +30,8 @@ pub struct Card {
     pub title: String,
     pub subtitle: String,
     pub kind: CardKind,
+    pub thumbs: Vec<ytm_core::Thumb>,
+    pub target: ytm_core::Target,
 }
 
 #[derive(Clone, Debug)]
@@ -42,13 +46,6 @@ pub struct Shelf {
     pub title: String,
     pub strapline: Option<String>,
     pub kind: ShelfKind,
-}
-
-#[derive(Clone, Debug, PartialEq)]
-pub struct LyricLine {
-    /// Seconds from the start of the song.
-    pub at: f64,
-    pub text: String,
 }
 
 /// `m:ss`, or `h:mm:ss` from an hour up.

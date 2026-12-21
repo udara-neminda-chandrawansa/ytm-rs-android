@@ -3,14 +3,15 @@
 A Frust app created with `frust create`.
 
 ## Structure
-- `src/lib.rs` — root `YtmAndroidApp` component, Material 3 scaffold and
-  bottom navigation; `frust::app!` entry point.
+- `src/lib.rs` — root `YtmApp` component and `frust::app!` entry point.
 - `src/state.rs` — tabs, pages, app state and session slots.
 - `src/home.rs` — off-thread signed-in/anonymous Home feed session.
-- `src/search.rs` — off-thread anonymous catalog session (debounced search,
-  cancellation of superseded requests, pagination, retry).
-- `src/screens/` — Home, Search, Library and Settings views.
-- `src/theme.rs` — light/dark Material 3 theme toggle.
+- `src/explore.rs` — off-thread Explore landing and catalog sessions.
+- `src/collection.rs` — off-thread album, artist and playlist sessions.
+- `src/search.rs` — off-thread mixed catalog session (debounced search,
+  cancellation of superseded requests, filters, pagination, retry).
+- `src/ui/` — Home, Explore, Search, Library, collection and player views.
+- `src/ui/theme.rs` — application color scheme.
 
 ## Theming
 

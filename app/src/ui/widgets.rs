@@ -1,16 +1,18 @@
 //! Small building blocks shared by every screen. Touch targets are at least 44 units.
 
 use frust::{
-    Alignment, AnyView, ClipView, Color, CrossAxisAlignment, EdgeInsets, GestureDetector, IconData,
-    Image, ImageFit, ImageSource, MainAxisAlignment, Padding, SizedBox, TextView, View, any, clip,
-    column, container, icon, item_strip, row, stack, text,
+    Alignment, AnyView, Color, CrossAxisAlignment, EdgeInsets, GestureDetector, IconData, Image,
+    ImageFit, ImageSource, MainAxisAlignment, Padding, SizedBox, TextView, View, any, clip, column,
+    container, icon, item_strip, row, stack, text,
 };
 
 use frust::authoring::text::{FontWeight, TextOverflow};
+use frust_network_image::network_image;
+use ytm_core::{Thumb, pick, sized};
 
 use super::{icons, theme};
 use crate::model::{Card, CardKind, Track};
-use crate::state::{AppState, Page};
+use crate::state::AppState;
 
 pub type Node = AnyView<AppState>;
 
@@ -64,12 +66,19 @@ pub fn icon_tap(
     )
 }
 
-pub fn art_view(
-    source: ImageSource,
-    size: f64,
-    radius: f64,
-) -> ClipView<AppState, frust::SizedBoxView<AppState>> {
-    clip(SizedBox(Some(size), Some(size)).child(Image(source).fit(ImageFit::Cover))).radius(radius)
+pub fn art_view(source: ImageSource, thumbs: &[Thumb], size: f64, radius: f64) -> Node {
+    let px = (size * 2.0).round().max(1.0) as u32;
+    let image = if let Some(url) = pick(thumbs, px) {
+        any(network_image(sized(url, px))
+            .placeholder(Image(source.clone()).fit(ImageFit::Cover))
+            .error(Image(source).fit(ImageFit::Cover))
+            .fit(ImageFit::Cover)
+            .target_px(px, px)
+            .semantic_label("Cover art"))
+    } else {
+        any(Image(source).fit(ImageFit::Cover))
+    };
+    any(clip(SizedBox(Some(size), Some(size)).child(image)).radius(radius))
 }
 
 pub fn pill(title: impl Into<String>, on: bool, on_tap: impl Fn(&mut AppState) + 'static) -> Node {
@@ -116,7 +125,6 @@ pub fn heading(title: &str, strapline: Option<&str>) -> Node {
 }
 
 /// A song row: cover, title, artist and plays, then the options button.
-/// Sample shelves are demo content, so tapping explains where real playback starts.
 pub fn song_row(s: &mut AppState, list: &[Track], index: usize) -> Node {
     let track = list[index].clone();
     let cover = s.art(&track.album);
@@ -124,7 +132,7 @@ pub fn song_row(s: &mut AppState, list: &[Track], index: usize) -> Node {
     let ink = if current { theme::RED } else { theme::TEXT };
     let menu_track = track.clone();
     let body = row()
-        .child(art_view(cover, 48.0, 5.0))
+        .child(art_view(cover, &track.thumbs, 48.0, 5.0))
         .flex(
             1,
             column()
@@ -142,12 +150,10 @@ pub fn song_row(s: &mut AppState, list: &[Track], index: usize) -> Node {
         .flex(
             1,
             tap(container(body).fill(theme::CLEAR), move |s| {
-                if let Some(core_track) = track.core_track.clone() {
-                    if let Some(resolver) = s.resolver.as_ref() {
-                        resolver.play(core_track);
-                    }
-                } else {
-                    s.say("These shelves are sample content. Search to play real tracks.");
+                if let Some(core_track) = track.core_track.clone()
+                    && let Some(resolver) = s.resolver.as_ref()
+                {
+                    resolver.play(core_track);
                 }
             }),
         )
@@ -172,7 +178,7 @@ pub fn card_tile(s: &mut AppState, card: &Card, width: f64) -> Node {
     tap(
         SizedBox(Some(width), None).child(
             column()
-                .child(art_view(cover, width, radius))
+                .child(art_view(cover, &card.thumbs, width, radius))
                 .child(gap(8.0))
                 .child(bold(card.title.clone(), 13.0, theme::TEXT))
                 .child(label(card.subtitle.clone(), 12.0, theme::TEXT_DIM))
@@ -182,7 +188,7 @@ pub fn card_tile(s: &mut AppState, card: &Card, width: f64) -> Node {
                     CrossAxisAlignment::Start
                 }),
         ),
-        move |s| s.open(Page::Collection(target.clone())),
+        move |s| s.open_target(target.target.clone()),
     )
 }
 

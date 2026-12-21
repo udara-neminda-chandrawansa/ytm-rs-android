@@ -223,6 +223,9 @@ impl AuthSession {
             client.sign_out();
         }
         self.backend.clear_web_cookies();
+        if let Some(loader) = frust_network_image::NetworkImages::loader() {
+            loader.clear_all();
+        }
         *self.request.borrow_mut() = AuthRequest::Idle;
         self.status.set(AuthStatus::SignedOut);
     }

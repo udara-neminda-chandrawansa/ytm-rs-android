@@ -8,11 +8,10 @@ use crate::auth::{AuthSession, AuthStatus};
 use crate::collection::{CollectionRoute, CollectionSession};
 use crate::explore::{CatalogRoute, ExploreSession};
 use crate::home::HomeSession;
-use crate::model::{Card, Track};
+use crate::model::Track;
 use crate::playback::PlaybackResolver;
 use crate::player::Player;
 use crate::search::SearchSession;
-use crate::source::{DemoSource, MusicSource};
 use crate::ui::art;
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
@@ -56,7 +55,6 @@ pub enum NowView {
 /// Screens stacked over the tabs.
 #[derive(Clone, Debug, PartialEq)]
 pub enum Page {
-    Collection(Card),
     CoreCollection(CollectionRoute),
     Catalog(CatalogRoute),
     Settings,
@@ -65,7 +63,6 @@ pub enum Page {
 }
 
 pub struct AppState {
-    pub source: Box<dyn MusicSource>,
     pub player: Player,
     pub tab: Tab,
     pub pages: Vec<Page>,
@@ -108,7 +105,6 @@ impl AppState {
         let back_presses = RwSignal::new(0u64);
         let can_back = Rc::new(Cell::new(false));
         Self {
-            source: Box::new(DemoSource),
             player: Player::default(),
             tab: Tab::Home,
             pages: Vec::new(),
@@ -196,6 +192,19 @@ impl AppState {
             session.open(route.clone());
         }
         self.open(Page::CoreCollection(route));
+    }
+
+    pub fn open_target(&mut self, target: ytm_core::Target) {
+        match target {
+            ytm_core::Target::Song(track) => {
+                if let Some(resolver) = self.resolver.as_ref() {
+                    resolver.play(track);
+                }
+            }
+            ytm_core::Target::Album(id) => self.open_collection(CollectionRoute::Album(id)),
+            ytm_core::Target::Playlist(id) => self.open_collection(CollectionRoute::Playlist(id)),
+            ytm_core::Target::Artist(id) => self.open_collection(CollectionRoute::Artist(id)),
+        }
     }
 
     /// One step back: sheet, then page, then search text, then the Home tab.
@@ -334,6 +343,7 @@ mod tests {
             album: "Album".to_string(),
             duration: 0,
             plays: String::new(),
+            thumbs: Vec::new(),
             core_track: None,
         });
         assert!(state.wants_back());
@@ -347,6 +357,20 @@ mod tests {
         state.go_back();
         assert!(state.pages.is_empty());
         assert_eq!(state.tab, Tab::Search);
+    }
+
+    #[test]
+    fn collection_targets_open_dynamic_collection_pages() {
+        use super::{CollectionRoute, Page};
+
+        let mut state = AppState::default();
+        state.open_target(ytm_core::Target::Album("album-id".to_string()));
+        assert_eq!(
+            state.pages,
+            vec![Page::CoreCollection(CollectionRoute::Album(
+                "album-id".to_string()
+            ))]
+        );
     }
 
     #[test]

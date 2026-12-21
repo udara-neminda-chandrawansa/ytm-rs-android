@@ -182,6 +182,20 @@ fn track_from_item(item: &PlaybackItem) -> Track {
         .clone()
         .filter(|album| !album.is_empty())
         .unwrap_or_else(|| item.title.clone());
+    let core_track = ytm_core::Track {
+        id: item.id.clone(),
+        title: item.title.clone(),
+        artists: vec![ytm_core::Link {
+            name: item.artist.clone(),
+            id: None,
+        }],
+        album: item.album.as_ref().map(|name| ytm_core::Link {
+            name: name.clone(),
+            id: None,
+        }),
+        duration: Some(item.duration_ms.unwrap_or(0) as u32 / 1_000),
+        ..ytm_core::Track::default()
+    };
     Track {
         id: item.id.clone(),
         title: item.title.clone(),
@@ -189,7 +203,8 @@ fn track_from_item(item: &PlaybackItem) -> Track {
         album,
         duration: item.duration_ms.unwrap_or(0) as u32 / 1_000,
         plays: String::new(),
-        core_track: None,
+        thumbs: Vec::new(),
+        core_track: Some(core_track),
     }
 }
 

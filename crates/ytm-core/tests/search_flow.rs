@@ -11,7 +11,7 @@ use std::sync::{Arc, Mutex};
 use serde_json::Value;
 use ytm_core::{
     Api, BoxFuture, CoreError, Filter, HttpResponse, HttpTransport, Locale, MemoryStore,
-    StateStore, search_lead, search_more, search_songs_page,
+    StateStore, search_lead, search_more, search_page, search_songs_page,
 };
 
 const PAGE_HTML: &str = include_str!("fixtures/music_page.html");
@@ -293,6 +293,38 @@ async fn anonymous_search_reads_the_page_once_parses_fixtures_and_paginates() {
     let more_body = posts[1].body.as_ref().unwrap();
     assert_eq!(more_body["continuation"], "FIXTURE-NEXT-PAGE");
     assert!(more_body.get("query").is_none());
+}
+
+#[tokio::test]
+async fn unfiltered_search_returns_songs_and_collection_cards() {
+    let fake = Arc::new(FakeTransport::new());
+    let api = test_api(&fake, Arc::new(MemoryStore::new()));
+    let mut mixed: Value = serde_json::from_str(LEAD_PAGE).unwrap();
+    let songs: Value = serde_json::from_str(SONGS_PAGE).unwrap();
+    let song_shelf = songs["contents"]["tabbedSearchResultsRenderer"]["tabs"][0]["tabRenderer"]
+        ["content"]["sectionListRenderer"]["contents"][0]
+        .clone();
+    mixed["contents"]["tabbedSearchResultsRenderer"]["tabs"][0]["tabRenderer"]["content"]
+        ["sectionListRenderer"]["contents"]
+        .as_array_mut()
+        .unwrap()
+        .push(song_shelf);
+    fake.push_post(ok(mixed.to_string()));
+
+    let page = search_page(&api, "dark side of the moon")
+        .await
+        .expect("mixed fixture search");
+
+    assert_eq!(page.tracks.len(), 2);
+    assert_eq!(page.tracks[0].title, "Blinding Lights");
+    assert_eq!(page.cards.len(), 5);
+    assert!(page.cards.iter().any(|card| card.title == "GNX"));
+    assert!(page.cards.iter().any(|card| card.title == "SZA"));
+    assert_eq!(page.continuation.as_deref(), Some("FIXTURE-NEXT-PAGE"));
+    let posts = fake.posts();
+    let body = posts[0].body.as_ref().unwrap();
+    assert_eq!(body["query"], "dark side of the moon");
+    assert!(body.get("params").is_none());
 }
 
 #[tokio::test]

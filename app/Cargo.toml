@@ -18,6 +18,9 @@ frust = { package = "frust-ui", version = "=0.6.9" }
 # swap this dependency and that call to change design system.
 frust-material = "=0.6.9"
 
+# HTTPS artwork with off-thread decode and bounded memory/disk caches.
+frust-network-image = "=0.6.9"
+
 # Portable catalog core (anonymous transport + search), extracted from ytm-rs.
 ytm-core = { path = "../crates/ytm-core" }
 

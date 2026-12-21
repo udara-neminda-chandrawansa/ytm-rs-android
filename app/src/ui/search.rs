@@ -1,14 +1,13 @@
 use frust::{
-    AsyncValue, CrossAxisAlignment, EdgeInsets, Padding, SizedBox, any, column, container, icon,
-    row, scroll_view, text_input,
+    AsyncValue, CrossAxisAlignment, EdgeInsets, Padding, any, column, container, icon, row,
+    scroll_view, text_input,
 };
 use frust_material::{ProgressValue, linear_progress};
-use ytm_core::{Card as CoreCard, SearchPage, Target, Track as CoreTrack};
+use ytm_core::{Card as CoreCard, SearchPage, Track as CoreTrack};
 
 use super::widgets::*;
 use super::{icons, theme};
-use crate::collection::CollectionRoute;
-use crate::model::{Card, CardKind, Track, clock};
+use crate::model::{CardKind, Track, clock};
 use crate::state::{AppState, SearchFilter};
 
 fn field(s: &mut AppState) -> Node {
@@ -69,6 +68,7 @@ fn ui_track(track: &CoreTrack) -> Track {
         album,
         duration: track.duration.unwrap_or(0),
         plays: short_plays(track.plays),
+        thumbs: track.thumbs.clone(),
         core_track: Some(track.clone()),
     }
 }
@@ -114,7 +114,7 @@ fn result_row(s: &mut AppState, track: &CoreTrack, selected: bool) -> Node {
     let menu_track = display.clone();
     let play_track = track.clone();
     let body = row()
-        .child(art_view(cover, 48.0, 5.0))
+        .child(art_view(cover, &display.thumbs, 48.0, 5.0))
         .flex(
             1,
             column()
@@ -230,64 +230,18 @@ fn filtered_tracks(page: &SearchPage, filter: SearchFilter) -> Vec<CoreTrack> {
     }
 }
 
-fn ui_card(card: &CoreCard) -> Option<(Card, CollectionRoute)> {
-    let (kind, route) = match &card.target {
-        Target::Album(id) => (CardKind::Album, CollectionRoute::Album(id.clone())),
-        Target::Playlist(id) => (CardKind::Playlist, CollectionRoute::Playlist(id.clone())),
-        Target::Artist(id) => (CardKind::Artist, CollectionRoute::Artist(id.clone())),
-        Target::Song(_) => return None,
-    };
-    Some((
-        Card {
-            id: match &card.target {
-                Target::Album(id) | Target::Playlist(id) | Target::Artist(id) => id.clone(),
-                Target::Song(track) => track.id.clone(),
-            },
-            title: card.title.clone(),
-            subtitle: card.subtitle.clone(),
-            kind,
-        },
-        route,
-    ))
-}
-
 fn card_results(s: &mut AppState, cards: &[CoreCard], filter: SearchFilter) -> Vec<Node> {
     cards
         .iter()
-        .filter_map(ui_card)
-        .filter(|(card, _)| match filter {
+        .map(crate::home::ui_card)
+        .filter(|card| match filter {
             SearchFilter::All => true,
             SearchFilter::Albums => card.kind == CardKind::Album,
             SearchFilter::Artists => card.kind == CardKind::Artist,
             SearchFilter::Playlists => card.kind == CardKind::Playlist,
             SearchFilter::Songs => false,
         })
-        .map(|(card, route)| {
-            let target = card.clone();
-            tap(
-                SizedBox(Some(148.0), None).child(
-                    column()
-                        .child(art_view(
-                            s.art(&target.title),
-                            148.0,
-                            if target.kind == CardKind::Artist {
-                                74.0
-                            } else {
-                                8.0
-                            },
-                        ))
-                        .child(gap(8.0))
-                        .child(bold(target.title.clone(), 13.0, theme::TEXT))
-                        .child(label(target.subtitle.clone(), 12.0, theme::TEXT_DIM))
-                        .cross_axis(if target.kind == CardKind::Artist {
-                            CrossAxisAlignment::Center
-                        } else {
-                            CrossAxisAlignment::Start
-                        }),
-                ),
-                move |s| s.open_collection(route.clone()),
-            )
-        })
+        .map(|card| card_tile(s, &card, 148.0))
         .collect()
 }
 
