@@ -5,7 +5,8 @@ A Frust app created with `frust create`.
 ## Structure
 - `src/lib.rs` — root `YtmAndroidApp` component, Material 3 scaffold and
   bottom navigation; `frust::app!` entry point.
-- `src/app.rs` — `Tab` and root `AppState`.
+- `src/state.rs` — tabs, pages, app state and session slots.
+- `src/home.rs` — off-thread signed-in/anonymous Home feed session.
 - `src/search.rs` — off-thread anonymous catalog session (debounced search,
   cancellation of superseded requests, pagination, retry).
 - `src/screens/` — Home, Search, Library and Settings views.

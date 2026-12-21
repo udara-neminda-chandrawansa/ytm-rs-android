@@ -3,6 +3,28 @@
 **Phase:** 5 — Claude UI ported to the Frust app shell (desktop-previewed; Android device smoke pending); anonymous search-result playback remains device-verified from the prior milestone
 **Updated:** 2026-12-21
 
+### 2026-12-21: dynamic Home feed wired
+- Added `app/src/home.rs`: off-thread `HomeSession` with real InnerTube Home
+  loading, account-epoch refresh on sign-in/sign-out, mood-chip filtering,
+  continuation paging, retry, and loading/error/ready states.
+- Replaced the Home panel's demo `MusicSource` feed with the signed-in/anonymous
+  catalog feed. Real signed-in requests use `call_signed_in`; anonymous sessions
+  retain the public browse path.
+- Mapped real Home tracks/cards into the Frust UI models; real Home tracks now
+  route taps through `PlaybackResolver`, while remaining demo-only
+  Explore/Library collections stay unchanged.
+
+| Command | Result |
+|---|---|
+| `cargo fmt --all -- --check` | pass |
+| `cargo test --locked --workspace` | pass — ytm-core 46 unit + 16 integration; ytm_android 15 unit; 0 failed |
+| `cargo clippy --locked --workspace --all-targets -- -D warnings` | pass |
+| `source scripts/android-env.sh && cargo ndk -t arm64-v8a --platform 29 clippy --locked --workspace --all-targets -- -D warnings` | pass |
+| `cd app && source ../scripts/android-env.sh && frust build apk --debug --target-platform android-arm64` | pass — APK 46,237,205 bytes |
+
+Not yet device-smoked: logged-in Home feed rendering, chip filters, continuation
+pagination, and real-feed track playback.
+
 ## Completed
 
 ### Phase 0: reconnaissance, toolchain, and first build (2026-12-18 → 2026-12-20)

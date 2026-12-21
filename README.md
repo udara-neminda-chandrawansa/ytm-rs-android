@@ -19,6 +19,8 @@
   and APK-built; Android device smoke pending).
 - Anonymous catalog search with debounced requests, continuation paging, retry,
   and app-private caching.
+- Dynamic YouTube Music Home feed for signed-in or anonymous sessions, with
+  mood-chip filtering, continuation paging, and retry.
 - Real search-result playback through a Rust stream adapter and Android Media3.
 - Background playback, MediaSession controls, lock-screen controls, and audio
   focus handling.

@@ -68,6 +68,7 @@ fn ui_track(track: &CoreTrack) -> Track {
         album,
         duration: track.duration.unwrap_or(0),
         plays: short_plays(track.plays),
+        core_track: Some(track.clone()),
     }
 }
 

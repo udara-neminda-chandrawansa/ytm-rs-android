@@ -189,6 +189,7 @@ fn track_from_item(item: &PlaybackItem) -> Track {
         album,
         duration: item.duration_ms.unwrap_or(0) as u32 / 1_000,
         plays: String::new(),
+        core_track: None,
     }
 }
 

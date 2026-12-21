@@ -11,6 +11,8 @@ pub struct Track {
     /// Seconds.
     pub duration: u32,
     pub plays: String,
+    /// Real core track retained for stream resolution; demo rows leave this empty.
+    pub core_track: Option<ytm_core::Track>,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]

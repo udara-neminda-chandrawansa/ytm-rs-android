@@ -677,12 +677,16 @@ mod tests {
                 PlaybackResolver::start(api_for_setup.clone(), playback.command_sender());
             let search = SearchSession::start_with_provider(api_for_setup.clone());
             let auth = AuthSession::start_with(api_for_setup.clone(), backend_for_setup.clone());
-            let mut state = AppState::with_sessions(search, Player::new(playback), resolver, auth);
+            let mut state =
+                AppState::with_sessions(search, Player::new(playback), resolver, auth, None);
             state.open(Page::Settings);
             (state, |state: &mut AppState| -> AnyView<AppState> {
                 state.player.sync();
                 if let Some(auth) = state.auth.as_ref() {
                     auth.sync();
+                }
+                if let Some(home) = state.home.as_ref() {
+                    home.sync();
                 }
                 any(crate::ui::root(state))
             })

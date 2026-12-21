@@ -142,7 +142,13 @@ pub fn song_row(s: &mut AppState, list: &[Track], index: usize) -> Node {
         .flex(
             1,
             tap(container(body).fill(theme::CLEAR), move |s| {
-                s.say("These shelves are sample content. Search to play real tracks.")
+                if let Some(core_track) = track.core_track.clone() {
+                    if let Some(resolver) = s.resolver.as_ref() {
+                        resolver.play(core_track);
+                    }
+                } else {
+                    s.say("These shelves are sample content. Search to play real tracks.");
+                }
             }),
         )
         .child(icon_tap(

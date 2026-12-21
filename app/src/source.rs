@@ -76,6 +76,7 @@ fn track(i: usize) -> Track {
         album: album.into(),
         duration,
         plays: plays.into(),
+        core_track: None,
     }
 }
 

@@ -115,13 +115,22 @@ pub async fn home(api: &Api, params: Option<&str>) -> Result<HomePage, CoreError
     if let Some(params) = params {
         body["params"] = json!(params);
     }
-    let v = api.call("browse", body).await?;
+    let v = if api.is_signed_in() {
+        api.call_signed_in("browse", body).await?
+    } else {
+        api.call("browse", body).await?
+    };
     Ok(parse_home(&v, false))
 }
 
 /// The next page of Home, with the token from the previous page.
 pub async fn home_more(api: &Api, token: &str) -> Result<HomePage, CoreError> {
-    let v = api.call("browse", json!({ "continuation": token })).await?;
+    let body = json!({ "continuation": token });
+    let v = if api.is_signed_in() {
+        api.call_signed_in("browse", body).await?
+    } else {
+        api.call("browse", body).await?
+    };
     let sec = &v["continuationContents"]["sectionListContinuation"];
     Ok(HomePage {
         chips: Vec::new(),

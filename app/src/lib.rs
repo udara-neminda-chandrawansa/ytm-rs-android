@@ -8,6 +8,7 @@ pub mod ui;
 
 mod api;
 mod auth;
+mod home;
 mod playback;
 mod search;
 
@@ -29,9 +30,15 @@ impl Component for YtmApp {
         let playback = playback::PlaybackSession::start();
         let resolver = playback::PlaybackResolver::start(api.clone(), playback.command_sender());
         let search = search::SearchSession::start_with_provider(api.clone());
-        let auth = auth::AuthSession::start(api);
-        let mut state =
-            AppState::with_sessions(search, player::Player::new(playback), resolver, auth);
+        let auth = auth::AuthSession::start(api.clone());
+        let home = home::HomeSession::start_with_provider(api);
+        let mut state = AppState::with_sessions(
+            search,
+            player::Player::new(playback),
+            resolver,
+            auth,
+            Some(home),
+        );
         state.wire_back();
         let tick = state.tick;
         frust::spawn_local_scoped(async move {
@@ -49,6 +56,9 @@ impl Component for YtmApp {
         state.player.sync();
         if let Some(auth) = state.auth.as_ref() {
             auth.sync();
+        }
+        if let Some(home) = state.home.as_ref() {
+            home.sync();
         }
         // Reading the signals subscribes this build to them.
         let _ = state.tick.get();

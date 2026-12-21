@@ -211,6 +211,10 @@ MIME type, and fetching user agent; `PlaybackCommand` carries
   the original track's `YT-EXT-AUDIO-CONTENT-ID` via `URI`), returning
   `mime_type = "application/x-mpegURL"`; if HLS fails it falls back to iOS
   Producer.
+- `app/src/home.rs` owns the reactive real Home feed, restarts on auth epoch
+  changes, applies mood-chip params, and pages continuation shelves. Signed-in
+  browse requests use the active account session; anonymous sessions use the
+  public browse path.
 - `app/src/ui/search.rs` makes result rows pressable: tapping resolves the
   track off the UI thread through `PlaybackResolver` and sends a single-item
   `PlayQueue`; the UI shows resolving/error state and highlights the

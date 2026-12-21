@@ -5,6 +5,7 @@ use std::rc::Rc;
 use frust::{BackFallback, ImageSource, RwSignal, Set, Update};
 
 use crate::auth::{AuthSession, AuthStatus};
+use crate::home::HomeSession;
 use crate::model::{Card, Track};
 use crate::playback::PlaybackResolver;
 use crate::player::Player;
@@ -90,6 +91,8 @@ pub struct AppState {
     pub(crate) resolver: Option<PlaybackResolver>,
     /// YouTube Music sign-in session started by the root component.
     pub(crate) auth: Option<AuthSession>,
+    /// Real catalog Home feed session started by the root component.
+    pub(crate) home: Option<HomeSession>,
 }
 
 impl AppState {
@@ -122,6 +125,7 @@ impl AppState {
             search: None,
             resolver: None,
             auth: None,
+            home: None,
         }
     }
 
@@ -131,12 +135,14 @@ impl AppState {
         player: Player,
         resolver: PlaybackResolver,
         auth: AuthSession,
+        home: Option<HomeSession>,
     ) -> Self {
         Self {
             player,
             search: Some(search),
             resolver: Some(resolver),
             auth: Some(auth),
+            home,
             ..Self::new()
         }
     }
@@ -301,6 +307,7 @@ mod tests {
             album: "Album".to_string(),
             duration: 0,
             plays: String::new(),
+            core_track: None,
         });
         assert!(state.wants_back());
 
