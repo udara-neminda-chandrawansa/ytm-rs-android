@@ -1,59 +1,128 @@
-# ytm-rs-android
+<div align="center">
+  <picture>
+    <img src="app/assets/logo.png" alt="ytm-rs-android app logo" width="160">
+  </picture>
+  <h1>ytm-rs-android</h1>
+  <p>A native Rust Android music client built with Frust and adapted from ytm-rs.</p>
+</div>
 
-A native Android music client built with [Frust](https://github.com/frust-rs/frust),
-reusing portable logic from [ytm-rs](https://github.com/grapedjuice/ytm-rs).
+![License](https://img.shields.io/github/license/udara-neminda-chandrawansa/ytm-rs-android)
 
-> **Status: Phase 1 — anonymous catalog search wired into the Material 3 shell
-> and headlessly host-tested; debug APK builds.** Nothing has been run on a
-> device or emulator yet. See [`STATUS.md`](STATUS.md) for the live handoff
-> state and [`docs/UPSTREAM_AUDIT.md`](docs/UPSTREAM_AUDIT.md) for the upstream
-> audit.
+> [!NOTE]
+> This project is independent and is not affiliated with, endorsed by, or
+> sponsored by YouTube or Google. It is under active development.
 
-## What this is
+## Features
 
-- A separate repository from ytm-rs; upstream is never modified in place.
-- Rust-first: Frust renders the UI, a portable `ytm-core` crate owns application
-  logic, and Android-specific playback lives in an Android media service behind a
-  small adapter.
-- A deliberately small MVP: browse/search, play, background playback with media
-  controls, queue, lyrics, safe sign-in.
+- Anonymous catalog search with debounced requests, continuation paging, retry,
+  and app-private caching.
+- Real search-result playback through a Rust stream adapter and Android Media3.
+- Background playback, MediaSession controls, lock-screen controls, and audio
+  focus handling.
+- Material-inspired Rust UI with Home, Explore, Search, Library, Now Playing,
+  queue controls, and generated placeholder art.
+- Platform-neutral playback and catalog logic isolated in `ytm-core`.
+- Typed errors and fixture-backed tests that do not require live endpoints.
 
-## What this is not
+## Quick start
 
-- Not an official YouTube/Google client and not affiliated with them.
-- Not a copy of the ytm-rs desktop UI or its desktop-only integrations.
-- Not a redistribution of protected content or a DRM/authentication bypass.
+Prerequisites:
 
-## Layout
+- Rust 1.100.0 with the `aarch64-linux-android` target
+- Temurin JDK 21
+- Android SDK platform 36, build tools 36.0.0, and NDK 28.2.13676358
+- Frust CLI 0.6.9 and `cargo-ndk` 4.1.2
 
-```
-app/            Frust application (UI, navigation, theme, state)
-  android/      Generated Android Gradle project built by Frust tooling
-crates/         Portable extracted logic (ytm-core, ...), created only when justified
-docs/           Audit, architecture, decisions, build notes, test plan
-design/         M3E Canvas export, screenshots, DESIGN_SPEC.md
-scripts/        Reproducible helper scripts
-upstream/       Read-only reference clones (gitignored)
-```
-
-## Getting started
-
-The Frust starter project has been scaffolded at `app/`:
+The repository includes a user-local Android environment script:
 
 ```bash
-source scripts/android-env.sh   # user-local JDK 21 + Android SDK + NDK
-cd app
-frust doctor                    # Android checks pass; optional web tools warn
-frust build apk --debug --target-platform android-arm64
-frust run --debug -d <device-id>   # build, install and launch on a device
-cargo run                       # desktop preview (needs a Vulkan/Metal adapter)
+source scripts/android-env.sh
 ```
 
-See [`docs/BUILDING.md`](docs/BUILDING.md) for the exact toolchain, pinned
-versions, and the current environment gaps. See [`STATUS.md`](STATUS.md) for the
-live phase state and [`AGENTS.md`](AGENTS.md) for the working rules.
+Run the host test suite and desktop preview:
+
+```bash
+cargo fmt --all -- --check
+cargo test --locked --workspace
+cargo run -p ytm_android
+```
+
+Build and install the arm64 debug APK:
+
+```bash
+cd app
+source ../scripts/android-env.sh
+frust build apk --debug --target-platform android-arm64
+adb install -r build/android/app/outputs/apk/debug/app-debug.apk
+```
+
+For exact toolchain setup and environment gaps, see [Building](docs/BUILDING.md).
+Desktop playback is unavailable; use a physical or emulated Android device for
+Media3 playback verification.
+
+## Current status
+
+The anonymous search and Media3 playback paths have passed host and
+physical-device checks. The Claude-designed shell has been desktop-previewed,
+but its latest Android UI and repeat/shuffle controls still await another
+physical-device smoke run.
+
+See [STATUS.md](STATUS.md) for verified commands and runtime results, and
+[TEST_PLAN.md](docs/TEST_PLAN.md) for completed and pending quality gates.
+
+## Architecture
+
+```mermaid
+flowchart LR
+    UI["Frust app<br/>Navigation, search, player"] --> CORE["ytm-core<br/>Catalog, stream, playback contracts"]
+    CORE --> JNI["Rust playback adapter<br/>JNI"]
+    JNI --> ANDROID["Kotlin MediaSessionService<br/>Media3 / ExoPlayer"]
+```
+
+The repository layout is:
+
+```text
+app/             Frust UI and Android integration
+crates/ytm-core/ Platform-neutral catalog and playback logic
+docs/            Audits, architecture, build notes, and test plan
+design/          M3E design inputs and export location
+scripts/         Environment and asset helpers
+upstream/        Read-only upstream reference clones
+```
+
+See [ANDROID_ARCHITECTURE.md](docs/ANDROID_ARCHITECTURE.md) for crate boundaries,
+state flow, playback contracts, and platform rules.
+
+## Development checks
+
+Run from the workspace root:
+
+```bash
+cargo fmt --all -- --check
+cargo clippy --locked --workspace --all-targets -- -D warnings
+cargo test --locked --workspace
+```
+
+Use the quality gates documented in [TEST_PLAN.md](docs/TEST_PLAN.md). Fixture
+tests never make ordinary live YouTube requests. Stream URLs and credentials
+must not be printed or committed.
+
+## Known limitations
+
+- The M3E Canvas design export and screenshots are not yet present.
+- The latest Claude UI shell needs Android device smoke testing.
+- Sign-in, lyrics, downloads, radio, queue insertion, and Listen Together
+  contain placeholders rather than connected implementations.
+- Release signing is not configured in this repository.
+
+## Contributing
+
+This repository uses workspace-specific agent and implementation rules in
+[AGENTS.md](AGENTS.md). Before changing code, read the architecture, upstream
+audit, and building notes.
 
 ## License
 
-The project is **GPL-3.0-only**, because it derives from ytm-rs (GPL-3.0-only).
-Upstream copyright and attribution are preserved in [`NOTICE.md`](NOTICE.md).
+This project is [GPL-3.0-only](LICENSE) because it derives from
+[ytm-rs](https://github.com/grapedjuice/ytm-rs), also GPL-3.0-only. Upstream
+copyright and attribution are preserved in [NOTICE.md](NOTICE.md).

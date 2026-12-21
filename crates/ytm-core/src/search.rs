@@ -239,7 +239,7 @@ fn top_card(r: &Value) -> Option<Card> {
 }
 
 /// The album a menu's Go to album opens: a song card's only mention of its album.
-fn menu_album(menu: &Value) -> Option<String> {
+pub(crate) fn menu_album(menu: &Value) -> Option<String> {
     // Read as a row's album link is: the item carries its navigation as a text run does.
     // The first album item with an id wins, so a broken one ahead of it doesn't hide it.
     arr(&menu["menuRenderer"]["items"])
@@ -250,7 +250,7 @@ fn menu_album(menu: &Value) -> Option<String> {
 }
 
 /// The target of a browse navigation endpoint, if the app knows that page kind.
-fn target(nav: &Value) -> Option<Target> {
+pub(crate) fn target(nav: &Value) -> Option<Target> {
     let id = nav["browseEndpoint"]["browseId"].as_str()?.to_owned();
     // Your uploads' own artist and album pages, whatever page type their links carry; Library
     // › Uploads' own tabs open another way.
@@ -275,7 +275,7 @@ fn target(nav: &Value) -> Option<Target> {
 }
 
 /// A list row that opens a page rather than playing (search results, chart artists).
-fn list_card(r: &Value) -> Option<Card> {
+pub(crate) fn list_card(r: &Value) -> Option<Card> {
     let target = target(&r["navigationEndpoint"])?;
     let col = |i: usize| &r["flexColumns"][i]["musicResponsiveListItemFlexColumnRenderer"]["text"];
     let title = text(col(0))?;
@@ -311,7 +311,7 @@ fn list_card(r: &Value) -> Option<Card> {
 }
 
 /// A song row (playlists, search, album tracks, Quick picks).
-fn list_item(r: &Value) -> Option<Track> {
+pub(crate) fn list_item(r: &Value) -> Option<Track> {
     let cols = arr(&r["flexColumns"]);
     let col = |i: usize| {
         cols.get(i)
@@ -438,7 +438,7 @@ fn like_target(menu: &Value) -> Option<String> {
     find(menu).map(str::to_owned)
 }
 
-fn artist_links(v: &Value) -> Vec<Link> {
+pub(crate) fn artist_links(v: &Value) -> Vec<Link> {
     runs(v)
         .filter(|run| {
             matches!(
@@ -455,7 +455,7 @@ fn artist_links(v: &Value) -> Vec<Link> {
 
 /// The run at `i` goes between names rather than being one, in any language: unlinked, and
 /// no letters or digits (",", "&", "•", "、"), or a word between two linked names ("und", "et", "및").
-fn joins_names(all: &[Value], i: usize) -> bool {
+pub(crate) fn joins_names(all: &[Value], i: usize) -> bool {
     let linked = |j: usize| {
         all.get(j)
             .is_some_and(|r| !r["navigationEndpoint"].is_null())
@@ -470,7 +470,7 @@ fn joins_names(all: &[Value], i: usize) -> bool {
             || i > 0 && (linked(i - 1) && linked(i + 1) || italian && i + 1 < all.len()))
 }
 
-fn ends_with_plays(s: &str) -> bool {
+pub(crate) fn ends_with_plays(s: &str) -> bool {
     s.strip_suffix("plays")
         .is_some_and(|head| head.ends_with(char::is_whitespace))
 }
@@ -479,13 +479,13 @@ fn is_bidi(c: char) -> bool {
     matches!(c, '\u{200e}' | '\u{200f}' | '\u{202a}'..='\u{202e}' | '\u{2066}'..='\u{2069}')
 }
 
-fn looks_like_duration(s: &str) -> bool {
+pub(crate) fn looks_like_duration(s: &str) -> bool {
     s.contains(':')
         && s.split(':')
             .all(|p| !p.is_empty() && p.bytes().all(|b| b.is_ascii_digit()))
 }
 
-fn parse_duration(s: &str) -> Option<u32> {
+pub(crate) fn parse_duration(s: &str) -> Option<u32> {
     s.split(':').try_fold(0u32, |acc, p| {
         Some(acc * 60 + p.trim().parse::<u32>().ok()?)
     })
@@ -495,12 +495,12 @@ fn parse_duration(s: &str) -> Option<u32> {
 /// 966万 回", "1,2 Mio. Aufrufe") → the number. A comma or dot before three digits groups
 /// thousands, before fewer it's the decimal point. A fraction without a unit after it isn't
 /// a count: `None`, rather than one off by the unit.
-fn count(s: &str) -> Option<u64> {
+pub(crate) fn count(s: &str) -> Option<u64> {
     count_and_rest(s).map(|(n, _)| n)
 }
 
 /// [`count`], when `s` holds no other number: "2025年12月28日" and "28.12.2025" are dates.
-fn lone_count(s: &str) -> Option<u64> {
+pub(crate) fn lone_count(s: &str) -> Option<u64> {
     count_and_rest(s)
         .filter(|(_, rest)| !rest.contains(|c: char| c.is_ascii_digit()))
         .map(|(n, _)| n)
@@ -644,20 +644,20 @@ fn count_and_rest(orig: &str) -> Option<(u64, &str)> {
     Some(((num.parse::<f64>().ok()? * mult).round() as u64, &s[i..]))
 }
 
-fn arr(v: &Value) -> &[Value] {
+pub(crate) fn arr(v: &Value) -> &[Value] {
     v.as_array().map(Vec::as_slice).unwrap_or_default()
 }
 
-fn runs(v: &Value) -> impl Iterator<Item = &Value> {
+pub(crate) fn runs(v: &Value) -> impl Iterator<Item = &Value> {
     arr(&v["runs"]).iter()
 }
 
-fn text(v: &Value) -> Option<String> {
+pub(crate) fn text(v: &Value) -> Option<String> {
     let s: String = runs(v).filter_map(|r| r["text"].as_str()).collect();
     (!s.is_empty()).then_some(s)
 }
 
-fn thumbs(r: &Value) -> Vec<Thumb> {
+pub(crate) fn thumbs(r: &Value) -> Vec<Thumb> {
     arr(&r["thumbnail"]["thumbnails"])
         .iter()
         .filter_map(|t| {
@@ -670,7 +670,7 @@ fn thumbs(r: &Value) -> Vec<Thumb> {
         .collect()
 }
 
-fn page_type(v: &Value) -> Option<&str> {
+pub(crate) fn page_type(v: &Value) -> Option<&str> {
     let nav = if v["navigationEndpoint"].is_null() {
         v
     } else {
@@ -679,7 +679,7 @@ fn page_type(v: &Value) -> Option<&str> {
     nav["browseEndpoint"]["browseEndpointContextSupportedConfigs"]["browseEndpointContextMusicConfig"]["pageType"].as_str()
 }
 
-fn browse_id(run: &Value) -> Option<String> {
+pub(crate) fn browse_id(run: &Value) -> Option<String> {
     run["navigationEndpoint"]["browseEndpoint"]["browseId"]
         .as_str()
         .map(str::to_owned)
@@ -710,7 +710,7 @@ fn upload_page(run: &Value) -> Option<&'static str> {
 }
 
 /// A video of any kind (an official music video, a channel's upload), not a song.
-fn has_video(parts: &[&Value]) -> bool {
+pub(crate) fn has_video(parts: &[&Value]) -> bool {
     matches!(
         video_type(parts),
         Some(
@@ -722,7 +722,7 @@ fn has_video(parts: &[&Value]) -> bool {
 }
 
 /// The first `musicVideoType` under these parts of an item.
-fn video_type<'a>(parts: &[&'a Value]) -> Option<&'a str> {
+pub(crate) fn video_type<'a>(parts: &[&'a Value]) -> Option<&'a str> {
     fn find(v: &Value) -> Option<&str> {
         match v {
             Value::Object(m) => m
@@ -738,18 +738,18 @@ fn video_type<'a>(parts: &[&'a Value]) -> Option<&'a str> {
 
 /// An official music video (the label's upload of a song with its video), not the song
 /// itself, a user upload or a cover.
-fn music_video(parts: &[&Value]) -> bool {
+pub(crate) fn music_video(parts: &[&Value]) -> bool {
     video_type(parts) == Some("MUSIC_VIDEO_TYPE_OMV")
 }
 
 /// Marked explicit: an "E" among the item's badges (rows' `badges`, cards' `subtitleBadges`).
-fn explicit(badges: &Value) -> bool {
+pub(crate) fn explicit(badges: &Value) -> bool {
     arr(badges)
         .iter()
         .any(|b| b["musicInlineBadgeRenderer"]["icon"]["iconType"] == "MUSIC_EXPLICIT_BADGE")
 }
 
-fn continuation(sec: &Value) -> Option<String> {
+pub(crate) fn continuation(sec: &Value) -> Option<String> {
     sec["continuations"][0]["nextContinuationData"]["continuation"]
         .as_str()
         .map(str::to_owned)
@@ -757,7 +757,7 @@ fn continuation(sec: &Value) -> Option<String> {
 
 /// The token of a trailing "load more" item: its command, or one of several. A playlist
 /// sorted by votes also refreshes a popup there for someone who can vote.
-fn item_token(items: &[Value]) -> Option<String> {
+pub(crate) fn item_token(items: &[Value]) -> Option<String> {
     items.iter().find_map(|i| {
         let more = &i["continuationItemRenderer"]["continuationEndpoint"];
         let commands = arr(&more["commandExecutorCommand"]["commands"]);

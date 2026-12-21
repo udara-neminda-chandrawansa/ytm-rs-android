@@ -9,6 +9,7 @@
 //! dependencies. Authentication, signed-in library actions, podcast toggles,
 //! and desktop-only extraction paths are intentionally outside this slice.
 
+mod catalog;
 mod error;
 mod locale;
 mod model;
@@ -18,6 +19,11 @@ mod store;
 mod stream;
 mod transport;
 
+pub use catalog::{
+    BrowseButton, CatalogPage, CollectionKind, CollectionPage, ExplorePage, HomePage, Mood,
+    MoodGroup, PlaylistPage, album, artist, charts, explore, home, home_more, mood, moods,
+    new_releases, playlist, playlist_more,
+};
 pub use error::CoreError;
 pub use locale::{COUNTRIES, ENGLISH, LANGUAGES, Locale, country, language};
 pub use model::{
