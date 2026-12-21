@@ -14,10 +14,12 @@
 
 ## Screenshots
 
+<div style="display: flex; gap: 6px;">
 <img src="screenshots/Screenshot_20261221_190137.jpg" alt="ss1" height="360">
 <img src="screenshots/Screenshot_20261221_190414.jpg" alt="ss1" height="360">
 <img src="screenshots/Screenshot_20261221_190529.jpg" alt="ss1" height="360">
 <img src="screenshots/Screenshot_20261221_190553.jpg" alt="ss1" height="360">
+</div>
 
 ## Features
 
