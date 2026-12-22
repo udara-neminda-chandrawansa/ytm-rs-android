@@ -602,8 +602,8 @@ Verification after Claude UI port (2026-12-21):
 - Replaced the song sheet's placeholder "Download" item with "Add to queue"
   that calls `add_to_queue`; removed unused `DOWNLOAD` icon.
 - Updated Up Next view (`app/src/ui/now_playing.rs`) to render entries from the
-  logical `QueueSession` with tap-to-jump (`queue.jump_to`) and remove
-  (`queue.remove`).
+  logical `QueueSession` with tap-to-jump (`queue.jump_to`), remove
+  (`queue.remove`), and move-up/move-down (`queue.reorder`) controls.
 - Exported `queue` module from `app/src/lib.rs` and `crates/ytm-core/src/lib.rs`.
 - All 30 android app unit tests pass; `cargo clippy --locked --workspace
   --all-targets -- -D warnings` passes with 0 warnings; `cargo fmt --all --

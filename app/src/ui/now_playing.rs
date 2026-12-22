@@ -223,78 +223,69 @@ fn queue_view(s: &mut AppState) -> Node {
         } else {
             theme::TEXT
         };
-        col = col.child(
-            container(
-                row()
-                    .flex(
-                        1,
-                        tap(
-                            container(
-                                row()
-                                    .child(art_view(cover, &track.thumbs, 46.0, 5.0))
-                                    .flex(
-                                        1,
-                                        column().child(bold(track.title.clone(), 14.0, ink)).child(
-                                            label(artist_name.to_string(), 12.0, theme::TEXT_DIM),
-                                        ),
-                                    )
-                                    .child(label(clock(duration_secs), 12.0, theme::TEXT_FAINT))
-                                    .gap(12.0)
-                                    .cross_axis(CrossAxisAlignment::Center),
-                            )
-                            .fill(theme::CLEAR),
-                            move |s| {
-                                if let Some(q) = s.queue.as_ref() {
-                                    q.jump_to(i);
-                                }
-                            },
-                        ),
-                    )
-                    .child(icon_tap(
-                        &icons::CLOSE,
-                        32.0,
-                        theme::TEXT_DIM,
-                        "Remove from queue",
-                        move |s| {
-                            if let Some(q) = s.queue.as_ref() {
-                                q.remove(i);
-                            }
-                        },
-                    ))
-                    .child(if i > 0 {
-                        Some(icon_tap(
-                            &icons::UP,
-                            28.0,
-                            theme::TEXT_DIM,
-                            "Move up",
-                            move |s| {
-                                if let Some(q) = s.queue.as_ref() {
-                                    q.reorder(i, i - 1);
-                                }
-                            },
-                        ))
-                    } else {
-                        None
-                    })
-                    .child(if i + 1 < entries.len() {
-                        Some(icon_tap(
-                            &icons::DOWN,
-                            28.0,
-                            theme::TEXT_DIM,
-                            "Move down",
-                            move |s| {
-                                if let Some(q) = s.queue.as_ref() {
-                                    q.reorder(i, i + 1);
-                                }
-                            },
-                        ))
-                    } else {
-                        None
-                    })
-                    .cross_axis(CrossAxisAlignment::Center),
-            )
-            .fill(theme::CLEAR),
+        let mut entry_row = row().flex(
+            1,
+            tap(
+                container(
+                    row()
+                        .child(art_view(cover, &track.thumbs, 46.0, 5.0))
+                        .flex(
+                            1,
+                            column()
+                                .child(bold(track.title.clone(), 14.0, ink))
+                                .child(label(artist_name.to_string(), 12.0, theme::TEXT_DIM)),
+                        )
+                        .child(label(clock(duration_secs), 12.0, theme::TEXT_FAINT))
+                        .gap(12.0)
+                        .cross_axis(CrossAxisAlignment::Center),
+                )
+                .fill(theme::CLEAR),
+                move |s| {
+                    if let Some(q) = s.queue.as_ref() {
+                        q.jump_to(i);
+                    }
+                },
+            ),
         );
+        entry_row = entry_row.child(icon_tap(
+            &icons::CLOSE,
+            32.0,
+            theme::TEXT_DIM,
+            "Remove from queue",
+            move |s| {
+                if let Some(q) = s.queue.as_ref() {
+                    q.remove(i);
+                }
+            },
+        ));
+        if i > 0 {
+            entry_row = entry_row.child(icon_tap(
+                &icons::UP,
+                28.0,
+                theme::TEXT_DIM,
+                "Move up",
+                move |s| {
+                    if let Some(q) = s.queue.as_ref() {
+                        q.reorder(i, i - 1);
+                    }
+                },
+            ));
+        }
+        if i + 1 < entries.len() {
+            entry_row = entry_row.child(icon_tap(
+                &icons::DOWN,
+                28.0,
+                theme::TEXT_DIM,
+                "Move down",
+                move |s| {
+                    if let Some(q) = s.queue.as_ref() {
+                        q.reorder(i, i + 1);
+                    }
+                },
+            ));
+        }
+        col = col
+            .child(container(entry_row.cross_axis(CrossAxisAlignment::Center)).fill(theme::CLEAR));
     }
     any(scroll_view(col))
 }
