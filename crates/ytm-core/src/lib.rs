@@ -17,6 +17,7 @@ mod library;
 mod locale;
 mod model;
 mod playback;
+mod radio;
 mod search;
 mod store;
 mod stream;
@@ -46,6 +47,7 @@ pub use playback::{
     PlaybackCommand, PlaybackError, PlaybackItem, PlaybackSnapshot, PlaybackSource, PlaybackStatus,
     RepeatMode, encode_play_queue,
 };
+pub use radio::{RadioPage, radio, radio_more};
 pub use search::{
     Filter, SearchLead, SearchPage, Spelling, search_filtered_more, search_filtered_page,
     search_lead, search_more, search_page, search_songs_page,

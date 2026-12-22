@@ -288,7 +288,9 @@ mod android {
     impl PlaybackBackend for AndroidPlaybackBackend {
         fn send(&self, command: PlaybackCommand) -> Result<(), PlaybackError> {
             let queue_json = match &command {
-                PlaybackCommand::PlayQueue(items) => {
+                PlaybackCommand::PlayQueue(items)
+                | PlaybackCommand::InsertNext(items)
+                | PlaybackCommand::AppendToQueue(items) => {
                     Some(encode_play_queue(items).map_err(|_| PlaybackError {
                         message: "Playback queue could not be prepared".to_string(),
                         retryable: false,
@@ -307,6 +309,36 @@ mod android {
                                 jni_str!("playQueue"),
                                 jni_sig!("(Landroid/content/Context;Ljava/lang/String;)I"),
                                 &[context_arg, JValue::Object(&payload)],
+                            )?
+                            .i()
+                        }
+                        PlaybackCommand::InsertNext(_) => {
+                            let payload = env.new_string(queue_json.as_deref().unwrap_or("[]"))?;
+                            env.call_static_method(
+                                class,
+                                jni_str!("insertNext"),
+                                jni_sig!("(Landroid/content/Context;Ljava/lang/String;)I"),
+                                &[context_arg, JValue::Object(&payload)],
+                            )?
+                            .i()
+                        }
+                        PlaybackCommand::AppendToQueue(_) => {
+                            let payload = env.new_string(queue_json.as_deref().unwrap_or("[]"))?;
+                            env.call_static_method(
+                                class,
+                                jni_str!("appendToQueue"),
+                                jni_sig!("(Landroid/content/Context;Ljava/lang/String;)I"),
+                                &[context_arg, JValue::Object(&payload)],
+                            )?
+                            .i()
+                        }
+                        PlaybackCommand::JumpTo(index) => {
+                            let index = i32::try_from(*index).unwrap_or(i32::MAX);
+                            env.call_static_method(
+                                class,
+                                jni_str!("jumpTo"),
+                                jni_sig!("(Landroid/content/Context;I)I"),
+                                &[context_arg, JValue::Int(index)],
                             )?
                             .i()
                         }

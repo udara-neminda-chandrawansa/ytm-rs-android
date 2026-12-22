@@ -55,6 +55,39 @@ object PlaybackBridge {
     }
 
     @JvmStatic
+    fun insertNext(context: Context, itemsJson: String): Int {
+        if (invalidQueue(itemsJson)) return ERROR_INVALID_QUEUE
+        return send(
+            context,
+            PlaybackService.ACTION_INSERT_NEXT,
+            startService = false,
+            queueJson = itemsJson,
+        )
+    }
+
+    @JvmStatic
+    fun appendToQueue(context: Context, itemsJson: String): Int {
+        if (invalidQueue(itemsJson)) return ERROR_INVALID_QUEUE
+        return send(
+            context,
+            PlaybackService.ACTION_APPEND_TO_QUEUE,
+            startService = false,
+            queueJson = itemsJson,
+        )
+    }
+
+    @JvmStatic
+    fun jumpTo(context: Context, index: Int): Int {
+        if (index < 0) return ERROR_INVALID_QUEUE
+        return send(
+            context,
+            PlaybackService.ACTION_JUMP_TO,
+            startService = false,
+            queueIndex = index,
+        )
+    }
+
+    @JvmStatic
     fun play(context: Context): Int =
         send(context, PlaybackService.ACTION_PLAY, startService = false)
 
@@ -111,6 +144,7 @@ object PlaybackBridge {
         startService: Boolean,
         positionMs: Long = 0L,
         queueJson: String? = null,
+        queueIndex: Int? = null,
         repeatMode: Int? = null,
         shuffle: Boolean? = null,
     ): Int {
@@ -122,8 +156,13 @@ object PlaybackBridge {
             if (action == PlaybackService.ACTION_SEEK) {
                 intent.putExtra(PlaybackService.EXTRA_POSITION_MS, positionMs)
             }
-            if (action == PlaybackService.ACTION_PLAY_QUEUE && queueJson != null) {
+            if ((action == PlaybackService.ACTION_PLAY_QUEUE ||
+                    action == PlaybackService.ACTION_INSERT_NEXT ||
+                    action == PlaybackService.ACTION_APPEND_TO_QUEUE) && queueJson != null) {
                 intent.putExtra(PlaybackService.EXTRA_QUEUE_JSON, queueJson)
+            }
+            if (action == PlaybackService.ACTION_JUMP_TO && queueIndex != null) {
+                intent.putExtra(PlaybackService.EXTRA_QUEUE_INDEX, queueIndex)
             }
             if (action == PlaybackService.ACTION_SET_REPEAT && repeatMode != null) {
                 intent.putExtra(PlaybackService.EXTRA_REPEAT_MODE, repeatMode)
@@ -139,6 +178,15 @@ object PlaybackBridge {
             Log.w(TAG, "Could not send playback command: ${error.javaClass.simpleName}")
             ERROR_START_FAILED
         }
+    }
+
+    private fun invalidQueue(itemsJson: String): Boolean {
+        val count = try {
+            JSONArray(itemsJson).length()
+        } catch (error: Exception) {
+            0
+        }
+        return count <= 0
     }
 
     /** Deliver a snapshot to Rust without letting a callback failure crash the service. */

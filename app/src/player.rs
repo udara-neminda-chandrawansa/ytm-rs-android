@@ -146,11 +146,8 @@ impl Player {
     }
 
     pub fn jump(&mut self, index: usize) {
-        // The snapshot queue currently follows the service's media items; the
-        // bridge exposes seeking to a queue index only once multi-item queues
-        // are connected. Re-selecting the current item restarts it.
-        if index == self.index && self.current().is_some() {
-            self.command(PlaybackCommand::SeekTo(0));
+        if index < self.queue.len() {
+            self.command(PlaybackCommand::JumpTo(index));
         }
     }
 

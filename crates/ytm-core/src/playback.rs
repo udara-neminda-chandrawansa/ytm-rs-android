@@ -206,9 +206,16 @@ impl PlaybackSnapshot {
 pub enum PlaybackCommand {
     /// Replace the queue with resolved tracks and start playing the first one.
     PlayQueue(Vec<PlaybackSource>),
+    /// Insert resolved tracks immediately after the current item without
+    /// interrupting or restarting playback.
+    InsertNext(Vec<PlaybackSource>),
+    /// Append resolved tracks to the end of the queue.
+    AppendToQueue(Vec<PlaybackSource>),
     Play,
     Pause,
     SeekTo(u64),
+    /// Jump to a queue entry by index and start it.
+    JumpTo(usize),
     Next,
     Previous,
     /// Set the queue repeat behavior (authoritative service applies it).
@@ -308,6 +315,10 @@ mod tests {
         assert_eq!(
             PlaybackCommand::SeekTo(1_000),
             PlaybackCommand::SeekTo(1_000)
+        );
+        assert_eq!(
+            PlaybackCommand::JumpTo(2),
+            PlaybackCommand::JumpTo(2)
         );
     }
 

@@ -164,6 +164,25 @@ class PlaybackService : MediaSessionService() {
                 playQueue(intent.getStringExtra(EXTRA_QUEUE_JSON))
                 return START_NOT_STICKY
             }
+            ACTION_INSERT_NEXT -> {
+                insertNext(intent.getStringExtra(EXTRA_QUEUE_JSON))
+                return START_NOT_STICKY
+            }
+            ACTION_APPEND_TO_QUEUE -> {
+                appendToQueue(intent.getStringExtra(EXTRA_QUEUE_JSON))
+                return START_NOT_STICKY
+            }
+            ACTION_JUMP_TO -> {
+                val index = intent.getIntExtra(EXTRA_QUEUE_INDEX, -1)
+                val exoPlayer = player
+                if (exoPlayer != null && index in 0 until exoPlayer.mediaItemCount) {
+                    exoPlayer.seekTo(index, 0L)
+                    exoPlayer.play()
+                    emitSnapshot()
+                    updatePositionTicker()
+                }
+                return START_NOT_STICKY
+            }
             ACTION_PLAY -> {
                 player?.play()
                 emitSnapshot()
@@ -257,6 +276,44 @@ class PlaybackService : MediaSessionService() {
         exoPlayer.play()
         emitSnapshot()
         updatePositionTicker()
+    }
+
+    /**
+     * Insert resolved sources immediately after the current item. The current
+     * media item and playback position are preserved.
+     */
+    private fun insertNext(itemsJson: String?) {
+        val exoPlayer = player ?: return
+        val sources = try {
+            parseQueueSources(itemsJson)
+        } catch (error: Exception) {
+            // Never log the payload: it contains stream URLs.
+            emitErrorSnapshot("Could not add to the queue", false)
+            return
+        }
+        if (sources.isEmpty()) return
+        val insertAt = if (exoPlayer.mediaItemCount == 0) {
+            0
+        } else {
+            (exoPlayer.currentMediaItemIndex + 1).coerceIn(0, exoPlayer.mediaItemCount)
+        }
+        exoPlayer.addMediaSources(insertAt, sources)
+        emitSnapshot()
+    }
+
+    /** Append resolved sources without interrupting the current item. */
+    private fun appendToQueue(itemsJson: String?) {
+        val exoPlayer = player ?: return
+        val sources = try {
+            parseQueueSources(itemsJson)
+        } catch (error: Exception) {
+            // Never log the payload: it contains stream URLs.
+            emitErrorSnapshot("Could not add to the queue", false)
+            return
+        }
+        if (sources.isEmpty()) return
+        exoPlayer.addMediaSources(exoPlayer.mediaItemCount, sources)
+        emitSnapshot()
     }
 
     private fun parseQueueSources(itemsJson: String?): List<MediaSource> {
@@ -498,6 +555,9 @@ class PlaybackService : MediaSessionService() {
 
     companion object {
         const val ACTION_PLAY_QUEUE = "dev.ytmrs.ytm_android.action.PLAY_QUEUE"
+        const val ACTION_INSERT_NEXT = "dev.ytmrs.ytm_android.action.INSERT_NEXT"
+        const val ACTION_APPEND_TO_QUEUE = "dev.ytmrs.ytm_android.action.APPEND_TO_QUEUE"
+        const val ACTION_JUMP_TO = "dev.ytmrs.ytm_android.action.JUMP_TO"
         const val ACTION_PLAY = "dev.ytmrs.ytm_android.action.PLAY"
         const val ACTION_PAUSE = "dev.ytmrs.ytm_android.action.PAUSE"
         const val ACTION_SEEK = "dev.ytmrs.ytm_android.action.SEEK"
@@ -508,6 +568,7 @@ class PlaybackService : MediaSessionService() {
         const val ACTION_STOP = "dev.ytmrs.ytm_android.action.STOP"
         const val EXTRA_POSITION_MS = "position_ms"
         const val EXTRA_QUEUE_JSON = "queue_json"
+        const val EXTRA_QUEUE_INDEX = "queue_index"
         const val EXTRA_REPEAT_MODE = "repeat_mode"
         const val EXTRA_SHUFFLE = "shuffle"
 
