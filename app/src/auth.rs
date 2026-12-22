@@ -523,6 +523,7 @@ mod tests {
     use crate::api::ApiProvider;
     use crate::playback::{PlaybackBackend, PlaybackResolver, PlaybackSession};
     use crate::player::Player;
+    use crate::queue::QueueSession;
     use crate::search::SearchSession;
     use crate::state::{AppState, Page};
 
@@ -680,9 +681,11 @@ mod tests {
                 PlaybackResolver::start(api_for_setup.clone(), playback.command_sender());
             let search = SearchSession::start_with_provider(api_for_setup.clone());
             let auth = AuthSession::start_with(api_for_setup.clone(), backend_for_setup.clone());
+            let queue = QueueSession::start(api_for_setup.clone(), playback.command_sender());
             let mut state = AppState::with_sessions(
                 search,
                 Player::new(playback),
+                queue,
                 resolver,
                 auth,
                 None,

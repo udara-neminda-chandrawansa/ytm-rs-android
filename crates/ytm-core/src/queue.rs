@@ -27,8 +27,13 @@ pub struct QueueEntry {
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum QueueOrigin {
     Search,
-    Collection { kind: crate::catalog::CollectionKind, id: String },
-    Radio { seed: String },
+    Collection {
+        kind: crate::catalog::CollectionKind,
+        id: String,
+    },
+    Radio {
+        seed: String,
+    },
     Manual,
 }
 
@@ -236,7 +241,9 @@ impl Queue {
             (state >> 33) as usize
         };
         let mut entries = std::mem::take(&mut self.entries);
-        let current_id = self.current.and_then(|i| entries.get(i).map(|e| e.id.clone()));
+        let current_id = self
+            .current
+            .and_then(|i| entries.get(i).map(|e| e.id.clone()));
         let mut i = entries.len();
         while i > 1 {
             i -= 1;
@@ -273,12 +280,13 @@ impl Queue {
 
     /// Clear a failed entry's error and return it to pending for retry.
     pub fn retry(&mut self, entry_id: &str) -> bool {
-        if let Some(entry) = self.entries.iter_mut().find(|e| e.id == entry_id) {
-            if matches!(entry.state, ResolutionState::Failed(_)) {
-                entry.state = ResolutionState::Pending;
-                self.revision += 1;
-                return true;
-            }
+        let Some(entry) = self.entries.iter_mut().find(|e| e.id == entry_id) else {
+            return false;
+        };
+        if matches!(entry.state, ResolutionState::Failed(_)) {
+            entry.state = ResolutionState::Pending;
+            self.revision += 1;
+            return true;
         }
         false
     }
@@ -353,10 +361,7 @@ mod tests {
     #[test]
     fn replace_starts_at_first_entry_and_bumps_revision() {
         let mut queue = Queue::new();
-        queue.replace(
-            vec![track("a", "A"), track("b", "B")],
-            QueueOrigin::Manual,
-        );
+        queue.replace(vec![track("a", "A"), track("b", "B")], QueueOrigin::Manual);
         assert_eq!(queue.len(), 2);
         assert_eq!(queue.current().map(|e| e.track.title.as_str()), Some("A"));
         assert_eq!(queue.revision(), 1);
@@ -376,25 +381,27 @@ mod tests {
     fn insert_after_current_plays_without_restarting() {
         let mut queue = Queue::new();
         queue.replace(vec![track("a", "A"), track("b", "B")], QueueOrigin::Manual);
-        queue.insert_after_current(
-            vec![track("c", "C"), track("d", "D")],
-            QueueOrigin::Manual,
-        );
+        queue.insert_after_current(vec![track("c", "C"), track("d", "D")], QueueOrigin::Manual);
         // Current stays A; C and D come right after A.
         assert_eq!(queue.current().map(|e| e.track.title.as_str()), Some("A"));
-        let titles: Vec<&str> = queue.entries().iter().map(|e| e.track.title.as_str()).collect();
+        let titles: Vec<&str> = queue
+            .entries()
+            .iter()
+            .map(|e| e.track.title.as_str())
+            .collect();
         assert_eq!(titles, vec!["A", "C", "D", "B"]);
     }
 
     #[test]
     fn insert_when_nothing_playing_starts_at_front() {
         let mut queue = Queue::new();
-        queue.insert_after_current(
-            vec![track("a", "A"), track("b", "B")],
-            QueueOrigin::Manual,
-        );
+        queue.insert_after_current(vec![track("a", "A"), track("b", "B")], QueueOrigin::Manual);
         assert_eq!(queue.current().map(|e| e.track.title.as_str()), Some("A"));
-        let titles: Vec<&str> = queue.entries().iter().map(|e| e.track.title.as_str()).collect();
+        let titles: Vec<&str> = queue
+            .entries()
+            .iter()
+            .map(|e| e.track.title.as_str())
+            .collect();
         assert_eq!(titles, vec!["A", "B"]);
     }
 
@@ -426,10 +433,7 @@ mod tests {
     #[test]
     fn remove_last_moves_to_previous_entry() {
         let mut queue = Queue::new();
-        queue.replace(
-            vec![track("a", "A"), track("b", "B")],
-            QueueOrigin::Manual,
-        );
+        queue.replace(vec![track("a", "A"), track("b", "B")], QueueOrigin::Manual);
         queue.jump_to(1);
         assert!(queue.remove(1));
         assert_eq!(queue.current().map(|e| e.track.title.as_str()), Some("A"));
@@ -443,7 +447,11 @@ mod tests {
             QueueOrigin::Manual,
         );
         assert!(queue.reorder(2, 0));
-        let titles: Vec<&str> = queue.entries().iter().map(|e| e.track.title.as_str()).collect();
+        let titles: Vec<&str> = queue
+            .entries()
+            .iter()
+            .map(|e| e.track.title.as_str())
+            .collect();
         assert_eq!(titles, vec!["C", "A", "B"]);
         assert_eq!(queue.current().map(|e| e.track.title.as_str()), Some("A"));
     }
@@ -509,21 +517,14 @@ mod tests {
             QueueOrigin::Manual,
         );
         queue.mark_resolved("qe-1");
-        let pending: Vec<usize> = queue
-            .pending_in_window(2)
-            .iter()
-            .map(|(i, _)| *i)
-            .collect();
+        let pending: Vec<usize> = queue.pending_in_window(2).iter().map(|(i, _)| *i).collect();
         assert_eq!(pending, vec![1]);
     }
 
     #[test]
     fn playable_window_excludes_failed() {
         let mut queue = Queue::new();
-        queue.replace(
-            vec![track("a", "A"), track("b", "B")],
-            QueueOrigin::Manual,
-        );
+        queue.replace(vec![track("a", "A"), track("b", "B")], QueueOrigin::Manual);
         queue.mark_failed("qe-1", CoreError::Unavailable("down".into()));
         let window: Vec<&str> = queue
             .playable_window(2)

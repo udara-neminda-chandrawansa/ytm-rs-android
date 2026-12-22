@@ -48,9 +48,7 @@ pub use playback::{
     PlaybackCommand, PlaybackError, PlaybackItem, PlaybackSnapshot, PlaybackSource, PlaybackStatus,
     RepeatMode, encode_play_queue,
 };
-pub use queue::{
-    Queue, QueueEntry, QueueEntryId, QueueOrigin, ResolutionState,
-};
+pub use queue::{Queue, QueueEntry, QueueEntryId, QueueOrigin, ResolutionState};
 pub use radio::{RadioPage, radio, radio_more};
 pub use search::{
     Filter, SearchLead, SearchPage, Spelling, search_filtered_more, search_filtered_page,

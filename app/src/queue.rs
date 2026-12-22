@@ -10,8 +10,8 @@
 use std::cell::{Cell, RefCell};
 use std::collections::HashMap;
 use std::rc::Rc;
-use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::Arc;
+use std::sync::atomic::{AtomicU64, Ordering};
 
 use frust::{AsyncValue, GetUntracked, UseTask, use_task};
 use ytm_core::{
@@ -52,7 +52,7 @@ pub struct QueueSession {
 }
 
 impl QueueSession {
-    pub fn start(api: ApiProvider, commands: CommandSender) -> Self {
+    pub(crate) fn start(api: ApiProvider, commands: CommandSender) -> Self {
         let queue = Rc::new(RefCell::new(Queue::new()));
         let resolved = Rc::new(RefCell::new(HashMap::new()));
         let queue_for_task = Rc::clone(&queue);
@@ -72,17 +72,19 @@ impl QueueSession {
             let api = api_for_task.clone();
             let gen_for_async = Arc::clone(&gen_for_task);
             async move {
-                let api = api.get().map_err(|e| e)?;
-                Ok::<Vec<ResolutionUpdate>, CoreError>(resolve_and_send(
-                    &api,
-                    queue,
-                    resolved,
-                    commands,
-                    pending,
-                    generation_at_start,
-                    &gen_for_async,
+                let api = api.get()?;
+                Ok::<Vec<ResolutionUpdate>, CoreError>(
+                    resolve_and_send(
+                        &api,
+                        queue,
+                        resolved,
+                        commands,
+                        pending,
+                        generation_at_start,
+                        &gen_for_async,
+                    )
+                    .await,
                 )
-                .await)
             }
         });
         Self {
@@ -127,9 +129,7 @@ impl QueueSession {
     /// If nothing is playing, starts playback from the first inserted track.
     pub fn insert_after_current(&self, tracks: Vec<Track>, origin: QueueOrigin) {
         let was_empty = self.queue.borrow().is_empty();
-        self.queue
-            .borrow_mut()
-            .insert_after_current(tracks, origin);
+        self.queue.borrow_mut().insert_after_current(tracks, origin);
         if was_empty {
             self.pending_update.set(PendingUpdate::Replace);
         } else {
@@ -388,18 +388,27 @@ mod tests {
         }
     }
 
-    fn queue_tester() -> (Tester<QueueSession, frust::AnyView<QueueSession>>, Arc<FakeBackend>) {
+    fn queue_tester() -> (
+        Tester<QueueSession, frust::AnyView<QueueSession>>,
+        Arc<FakeBackend>,
+    ) {
         let backend = Arc::new(FakeBackend::default());
         let backend_for_tester = Arc::clone(&backend);
         let tester = Tester::new_with(PHONE, &TesterOptions::default(), move || {
             let session = QueueSession::start(
                 ApiProvider::production(),
-                PlaybackSession::start_with(Arc::clone(&backend_for_tester) as Arc<dyn PlaybackBackend>, Default::default())
-                    .command_sender(),
+                PlaybackSession::start_with(
+                    Arc::clone(&backend_for_tester) as Arc<dyn PlaybackBackend>,
+                    Default::default(),
+                )
+                .command_sender(),
             );
-            (session, |_: &mut QueueSession| -> frust::AnyView<QueueSession> {
-                frust::any(frust::text("queue"))
-            })
+            (
+                session,
+                |_: &mut QueueSession| -> frust::AnyView<QueueSession> {
+                    frust::any(frust::text("queue"))
+                },
+            )
         });
         (tester, backend)
     }

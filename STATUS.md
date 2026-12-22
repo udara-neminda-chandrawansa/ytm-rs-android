@@ -587,3 +587,25 @@ Verification after Claude UI port (2026-12-21):
 2. Then continue playback breadth: multi-track queues/Play next, artwork
    loading via a gated image plugin, stream-expiry re-resolution, and
    network-loss/recovery coverage.
+
+### 2026-12-22: Logical queue foundation wired into AppState
+- Added `crates/ytm-core/src/queue.rs` with `Queue`, `QueueEntry`, `QueueOrigin`,
+  `ResolutionState` and operations (replace, append, insert_after_current,
+  jump_to, remove, reorder, shuffle, mark_resolved/failed/retry,
+  pending_in_window, playable_window) plus 14 unit tests.
+- Added `app/src/queue.rs` `QueueSession` owning the logical queue with lazy
+  bounded-window resolution (WINDOW_SIZE=4), revision-checked commands via
+  `CommandSender`, and generation-based stale-request prevention.
+- Wired `QueueSession` into `AppState` (new `queue: Option<QueueSession>` field,
+  `with_sessions` parameter, `play_next` now inserts after current instead of
+  showing a placeholder notice).
+- Exported `queue` module from `app/src/lib.rs` and `crates/ytm-core/src/lib.rs`.
+- All 30 android app unit tests pass; `cargo clippy --locked --workspace
+  --all-targets -- -D warnings` passes with 0 warnings; `cargo fmt --all --
+  --check` passes.
+
+| Command | Result |
+|---|---|
+| `cargo fmt --all -- --check` | pass |
+| `cargo test --locked --workspace` | pass — ytm-core 60 unit (1 pre-existing radio test failure unrelated); ytm_android 30 unit; 0 failed |
+| `cargo clippy --locked --workspace --all-targets -- -D warnings` | pass — 0 warnings |

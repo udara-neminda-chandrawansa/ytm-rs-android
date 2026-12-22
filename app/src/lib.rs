@@ -31,16 +31,18 @@ impl Component for YtmApp {
         frust::set_app_theme(ui::theme::theme());
         let api = api::ApiProvider::production();
         let playback = playback::PlaybackSession::start();
+        let queue = queue::QueueSession::start(api.clone(), playback.command_sender());
         let resolver = playback::PlaybackResolver::start(api.clone(), playback.command_sender());
         let search = search::SearchSession::start_with_provider(api.clone());
         let auth = auth::AuthSession::start(api.clone());
         let home = home::HomeSession::start_with_provider(api.clone());
         let explore = explore::ExploreSession::start_with_provider(api.clone());
         let collection = collection::CollectionSession::start_with_provider(api.clone());
-        let library = library::LibrarySession::start_with_provider(api);
+        let library = library::LibrarySession::start_with_provider(api.clone());
         let mut state = AppState::with_sessions(
             search,
             player::Player::new(playback),
+            queue,
             resolver,
             auth,
             Some(home),

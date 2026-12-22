@@ -12,6 +12,7 @@ use crate::library::LibrarySession;
 use crate::model::Track;
 use crate::playback::PlaybackResolver;
 use crate::player::Player;
+use crate::queue::QueueSession;
 use crate::search::SearchSession;
 use crate::ui::art;
 
@@ -65,6 +66,7 @@ pub enum Page {
 
 pub struct AppState {
     pub player: Player,
+    pub queue: Option<QueueSession>,
     pub tab: Tab,
     pub pages: Vec<Page>,
     pub chip: Option<usize>,
@@ -109,6 +111,7 @@ impl AppState {
         let can_back = Rc::new(Cell::new(false));
         Self {
             player: Player::default(),
+            queue: None,
             tab: Tab::Home,
             pages: Vec::new(),
             chip: None,
@@ -143,6 +146,7 @@ impl AppState {
     pub(crate) fn with_sessions(
         search: SearchSession,
         player: Player,
+        queue: QueueSession,
         resolver: PlaybackResolver,
         auth: AuthSession,
         home: Option<HomeSession>,
@@ -152,6 +156,7 @@ impl AppState {
     ) -> Self {
         Self {
             player,
+            queue: Some(queue),
             search: Some(search),
             resolver: Some(resolver),
             auth: Some(auth),
@@ -284,9 +289,33 @@ impl AppState {
     }
 
     /// Queue insertion is not connected to the Android media service yet.
-    pub fn play_next(&mut self, _track: Track) {
+    pub fn play_next(&mut self, track: Track) {
         self.menu = None;
-        self.say("Adding songs to the queue isn't connected yet.");
+        if let Some(queue) = self.queue.as_ref() {
+            let core_track = ytm_core::Track {
+                id: track.id.clone(),
+                title: track.title.clone(),
+                artists: vec![ytm_core::Link {
+                    name: track.artist.clone(),
+                    id: None,
+                }],
+                album: Some(ytm_core::Link {
+                    name: track.album.clone(),
+                    id: None,
+                }),
+                duration: None,
+                explicit: false,
+                music_video: false,
+                stands_for: None,
+                plays: None,
+                video: false,
+                thumbs: vec![],
+                track_nr: None,
+            };
+            queue.insert_after_current(vec![core_track], ytm_core::QueueOrigin::Manual);
+        } else {
+            self.say("Queue isn't connected yet.");
+        }
     }
 
     pub fn say(&mut self, text: impl Into<String>) {

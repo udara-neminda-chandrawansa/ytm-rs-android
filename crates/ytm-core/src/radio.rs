@@ -33,9 +33,8 @@ pub async fn radio(api: &Api, video_id: &str) -> Result<RadioPage, CoreError> {
         "tunerSettingValue": "AUTOMIX_SETTING_NORMAL",
     });
     let v = call_next(api, body).await?;
-    let panel = &v["contents"]["singleColumnMusicWatchNextResultsRenderer"]["tabbedRenderer"]
-        ["watchNextTabbedResultsRenderer"]["tabs"][0]["tabRenderer"]["content"]
-        ["musicQueueRenderer"]["content"]["playlistPanelRenderer"];
+    let panel = &v["contents"]["singleColumnMusicWatchNextResultsRenderer"]["tabbedRenderer"]["watchNextTabbedResultsRenderer"]
+        ["tabs"][0]["tabRenderer"]["content"]["musicQueueRenderer"]["content"]["playlistPanelRenderer"];
     if panel.is_null() {
         return Err(CoreError::Parse("radio queue missing".to_string()));
     }
@@ -83,7 +82,10 @@ fn parse_panel(panel: &Value) -> RadioPage {
     // songs, and keeps everything when it is videos only.
     let has_song = items.iter().any(|track| !track.has_video());
     let tracks = if has_song {
-        items.into_iter().filter(|track| !track.has_video()).collect()
+        items
+            .into_iter()
+            .filter(|track| !track.has_video())
+            .collect()
     } else {
         items
     };

@@ -316,10 +316,7 @@ mod tests {
             PlaybackCommand::SeekTo(1_000),
             PlaybackCommand::SeekTo(1_000)
         );
-        assert_eq!(
-            PlaybackCommand::JumpTo(2),
-            PlaybackCommand::JumpTo(2)
-        );
+        assert_eq!(PlaybackCommand::JumpTo(2), PlaybackCommand::JumpTo(2));
     }
 
     #[test]
