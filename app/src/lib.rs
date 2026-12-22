@@ -12,6 +12,7 @@ mod explore;
 mod home;
 mod library;
 mod playback;
+mod queue;
 mod search;
 
 use std::time::Duration;
