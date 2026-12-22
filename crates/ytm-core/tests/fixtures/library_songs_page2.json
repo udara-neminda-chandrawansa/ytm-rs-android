@@ -1,0 +1,65 @@
+{
+  "continuationContents": {
+    "musicShelfContinuation": {
+      "contents": [
+        {
+          "musicResponsiveListItemRenderer": {
+            "thumbnail": {
+              "musicThumbnailRenderer": {
+                "thumbnail": {
+                  "thumbnails": [
+                    {
+                      "url": "https://example.com/more-saved.jpg",
+                      "width": 60,
+                      "height": 60
+                    }
+                  ]
+                }
+              }
+            },
+            "flexColumns": [
+              {
+                "musicResponsiveListItemFlexColumnRenderer": {
+                  "text": {
+                    "runs": [
+                      {
+                        "text": "More Saved Song",
+                        "navigationEndpoint": {
+                          "watchEndpoint": { "videoId": "saved2" }
+                        }
+                      }
+                    ]
+                  }
+                }
+              },
+              {
+                "musicResponsiveListItemFlexColumnRenderer": {
+                  "text": {
+                    "runs": [
+                      {
+                        "text": "Artist Two",
+                        "navigationEndpoint": {
+                          "browseEndpoint": {
+                            "browseId": "UCartist2",
+                            "browseEndpointContextSupportedConfigs": {
+                              "browseEndpointContextMusicConfig": {
+                                "pageType": "MUSIC_PAGE_TYPE_ARTIST"
+                              }
+                            }
+                          }
+                        }
+                      },
+                      { "text": " • " },
+                      { "text": "4:00" }
+                    ]
+                  }
+                }
+              }
+            ],
+            "playlistItemData": { "videoId": "saved2" }
+          }
+        }
+      ]
+    }
+  }
+}

@@ -357,6 +357,7 @@ pub(crate) fn target(nav: &Value) -> Option<Target> {
         "MUSIC_PAGE_TYPE_PLAYLIST" => {
             Target::Playlist(id.strip_prefix("VL").unwrap_or(&id).to_owned())
         }
+        "MUSIC_PAGE_TYPE_PODCAST_SHOW_DETAIL_PAGE" => Target::Playlist(id),
         _ => return None,
     })
 }
@@ -757,6 +758,52 @@ pub(crate) fn thumbs(r: &Value) -> Vec<Thumb> {
         .collect()
 }
 
+/// A podcast episode as Home's Podcasts feed and a show's page list it: its show stands
+/// where a song's artist does, linked to the show's page.
+pub(crate) fn episode(r: &Value) -> Option<Track> {
+    let id = r["onTap"]["watchEndpoint"]["videoId"].as_str()?.to_owned();
+    let length = runs(&r["playbackProgress"]["musicPlaybackProgressRenderer"]["durationText"])
+        .filter_map(|run| run["text"].as_str())
+        .find_map(spoken_duration);
+    Some(Track {
+        id,
+        title: text(&r["title"])?,
+        artists: show_links(&r["secondTitle"]),
+        duration: length,
+        thumbs: thumbs(&r["thumbnail"]["musicThumbnailRenderer"]),
+        ..Default::default()
+    })
+}
+
+/// The podcast shows named in a line of text, each linked to its page.
+fn show_links(v: &Value) -> Vec<Link> {
+    runs(v)
+        .filter(|run| page_type(run) == Some("MUSIC_PAGE_TYPE_PODCAST_SHOW_DETAIL_PAGE"))
+        .map(|run| Link {
+            name: run["text"].as_str().unwrap_or_default().to_owned(),
+            id: browse_id(run),
+        })
+        .collect()
+}
+
+/// "3 hr 36 min", "49 min", "1 hr", "45 sec", and as some other languages write them
+/// ("7 分 49 秒", "1 Std. 5 Min.") → seconds.
+fn spoken_duration(s: &str) -> Option<u32> {
+    let mut words = s.split_whitespace();
+    let (mut total, mut any) = (0u32, false);
+    while let (Some(n), Some(unit)) = (words.next(), words.next()) {
+        let n: u32 = n.parse().ok()?;
+        total += n * match unit.trim_end_matches('.') {
+            "hr" | "hrs" | "hour" | "hours" | "h" | "Std" | "時間" | "시간" | "ч" => 3600,
+            "min" | "mins" | "Min" | "分" | "분" | "мин" => 60,
+            "sec" | "secs" | "s" | "Sek" | "秒" | "초" | "сек" => 1,
+            _ => return None,
+        };
+        any = true;
+    }
+    any.then_some(total)
+}
+
 pub(crate) fn page_type(v: &Value) -> Option<&str> {
     let nav = if v["navigationEndpoint"].is_null() {
         v
@@ -774,13 +821,13 @@ pub(crate) fn browse_id(run: &Value) -> Option<String> {
 
 /// The account's uploads pages: Library › Uploads and its tabs, and an uploaded artist's
 /// or album's own page.
-const UPLOADS: &str = "FEmusic_library_privately_owned_";
+pub(crate) const UPLOADS: &str = "FEmusic_library_privately_owned_";
 
 /// Which of your uploads' pages a browse id opens: an uploaded artist's
 /// ("FEmusic_library_privately_owned_artist_detail…") or album's ("…_release_detail…"),
 /// as the page type their links should carry. They don't always (an artist's is often
 /// UNKNOWN).
-fn upload_kind(id: &str) -> Option<&'static str> {
+pub(crate) fn upload_kind(id: &str) -> Option<&'static str> {
     let rest = id.strip_prefix(UPLOADS)?;
     if rest.starts_with("artist_detail") {
         Some("MUSIC_PAGE_TYPE_ARTIST")
@@ -792,7 +839,7 @@ fn upload_kind(id: &str) -> Option<&'static str> {
 }
 
 /// An uploaded song's artist or album run, read as the artist or album it names.
-fn upload_page(run: &Value) -> Option<&'static str> {
+pub(crate) fn upload_page(run: &Value) -> Option<&'static str> {
     upload_kind(run["navigationEndpoint"]["browseEndpoint"]["browseId"].as_str()?)
 }
 

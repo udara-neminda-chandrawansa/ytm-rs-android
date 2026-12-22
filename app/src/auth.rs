@@ -688,6 +688,7 @@ mod tests {
                 None,
                 None,
                 None,
+                None,
             );
             state.open(Page::Settings);
             (state, |state: &mut AppState| -> AnyView<AppState> {

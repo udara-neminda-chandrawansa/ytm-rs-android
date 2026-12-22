@@ -31,6 +31,9 @@
 - Dynamic YouTube Music Home and Explore feeds for signed-in or anonymous
   sessions, with mood-chip filtering, catalog/collection navigation,
   continuation paging, and retry.
+- Dynamic signed-in Library tabs for playlists, Liked Music, saved songs,
+  albums, and subscribed artists, with pagination, retry, and account-epoch
+  refresh.
 - Real search-result playback through a Rust stream adapter and Android Media3.
 - Background playback, MediaSession controls, lock-screen controls, and audio
   focus handling.
@@ -126,8 +129,8 @@ must not be printed or committed.
 
 - The M3E Canvas design export and screenshots are not yet present.
 - The latest Claude UI shell needs Android device smoke testing.
-- Lyrics, downloads, radio, queue insertion, signed-in Library browsing, and
-  Listen Together contain placeholders rather than connected implementations.
+- Lyrics, downloads, radio, queue insertion, library editing/unliking/removal,
+  and Listen Together contain placeholders rather than connected implementations.
 - Release signing is not configured in this repository.
 
 ## Contributing

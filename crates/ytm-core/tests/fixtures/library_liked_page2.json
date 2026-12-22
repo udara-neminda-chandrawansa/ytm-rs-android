@@ -1,0 +1,67 @@
+{
+  "onResponseReceivedActions": [
+    {
+      "appendContinuationItemsAction": {
+        "continuationItems": [
+          {
+            "musicResponsiveListItemRenderer": {
+              "thumbnail": {
+                "musicThumbnailRenderer": {
+                  "thumbnail": {
+                    "thumbnails": [
+                      {
+                        "url": "https://example.com/more-liked.jpg",
+                        "width": 60,
+                        "height": 60
+                      }
+                    ]
+                  }
+                }
+              },
+              "flexColumns": [
+                {
+                  "musicResponsiveListItemFlexColumnRenderer": {
+                    "text": {
+                      "runs": [
+                        {
+                          "text": "More Liked Song",
+                          "navigationEndpoint": {
+                            "watchEndpoint": { "videoId": "liked2" }
+                          }
+                        }
+                      ]
+                    }
+                  }
+                },
+                {
+                  "musicResponsiveListItemFlexColumnRenderer": {
+                    "text": {
+                      "runs": [
+                        {
+                          "text": "Another Artist",
+                          "navigationEndpoint": {
+                            "browseEndpoint": {
+                              "browseId": "UCanother",
+                              "browseEndpointContextSupportedConfigs": {
+                                "browseEndpointContextMusicConfig": {
+                                  "pageType": "MUSIC_PAGE_TYPE_ARTIST"
+                                }
+                              }
+                            }
+                          }
+                        },
+                        { "text": " • " },
+                        { "text": "3:30" }
+                      ]
+                    }
+                  }
+                }
+              ],
+              "playlistItemData": { "videoId": "liked2" }
+            }
+          }
+        ]
+      }
+    }
+  ]
+}

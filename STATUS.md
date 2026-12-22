@@ -1,7 +1,34 @@
 # Status
 
-**Phase:** 5 — Claude UI ported to the Frust app shell (desktop-previewed; Android device smoke pending); anonymous search-result playback remains device-verified from the prior milestone
-**Updated:** 2026-12-21
+**Phase:** 5 — Claude UI with dynamic Home, Explore, Search and signed-in Library wired (host/APK verified; Android device smoke pending); anonymous search-result playback remains device-verified from the prior milestone
+**Updated:** 2026-12-22
+
+### 2026-12-22: signed-in Library tabs wired
+- Added `crates/ytm-core/src/library.rs` fetchers/parsers and signed-in browse
+  routes for the five existing Library tabs: playlists, Liked Music, saved
+  songs, saved albums, and subscribed artists.
+- Every library request uses `Api::call_signed_in`; signed-out clients return
+  `CoreError::Unauthorized` without touching the transport.
+- Added `app/src/library.rs` `LibrarySession` with per-tab off-thread tasks,
+  loading/error/retry state, continuation paging for Songs and Liked Music, and
+  account-epoch refresh on sign-in/sign-out.
+- Replaced the placeholder Library screen with the existing five tabs: signed-in
+  card grids for Playlists/Albums/Artists, song rows for Songs/Liked, Load more,
+  empty states, per-tab errors with Retry, and a signed-in prompt.
+- Core fixture tests cover signed-out no-network failures, signed-in request
+  signing, all-page and continuation parsing, first-page errors, and later-page
+  failures that keep loaded cards. Headless UI/session tests cover the sign-in
+  prompt/flow, account-epoch refresh and sign-out, all five tabs, pagination,
+  retry, and card navigation.
+
+| Command | Result |
+|---|---|
+| `cargo fmt --all -- --check` | pass |
+| `cargo test --locked --workspace` | pass — ytm-core 46 unit + 22 integration (auth 2, library 6, search 9, stream 5); ytm_android 22 unit; 0 failed |
+| `cargo clippy --locked --workspace --all-targets -- -D warnings` | pass — 0 warnings |
+| `source scripts/android-env.sh && cargo ndk -t arm64-v8a --platform 29 clippy --locked --workspace --all-targets -- -D warnings` | pass — 0 warnings |
+| `cd app && source ../scripts/android-env.sh && frust build apk --debug --target-platform android-arm64` | pass — BUILD SUCCESSFUL; APK 48,132,333 bytes |
+| Android device smoke of signed-in Library | **pending** — no device attached (`adb devices` empty) |
 
 ### 2026-12-21: Search filters and collections wired
 - Added album, artist and playlist filtered search requests with continuation

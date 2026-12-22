@@ -6,12 +6,14 @@
 //! platform-neutral playback model.
 //!
 //! It has no `egui`, `rodio`, `wry`, `tao`, `keyring`, or desktop-integration
-//! dependencies. Authentication, signed-in library actions, podcast toggles,
-//! and desktop-only extraction paths are intentionally outside this slice.
+//! dependencies. Signed-in authentication, read-only library pages, and
+//! playback transport are included; library editing, downloads, and desktop-only
+//! integration remain outside this slice.
 
 mod auth;
 mod catalog;
 mod error;
+mod library;
 mod locale;
 mod model;
 mod playback;
@@ -30,6 +32,11 @@ pub use catalog::{
     new_releases, playlist, playlist_more,
 };
 pub use error::CoreError;
+pub use library::{
+    LIBRARY_SONGS, LIKED_MUSIC, history, is_library_artist, is_uploaded, library_artist,
+    library_songs, library_songs_more, liked_music, liked_music_more, saved_albums,
+    saved_playlists, saved_podcasts, subscribed_artists, upload_album, upload_artist, uploads,
+};
 pub use locale::{COUNTRIES, ENGLISH, LANGUAGES, Locale, country, language};
 pub use model::{
     Card, Chip, Link, Shelf, ShelfKind, Target, Thumb, Track, UvRect, pick, pick_thumb,

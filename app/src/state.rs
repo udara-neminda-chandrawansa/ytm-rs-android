@@ -8,6 +8,7 @@ use crate::auth::{AuthSession, AuthStatus};
 use crate::collection::{CollectionRoute, CollectionSession};
 use crate::explore::{CatalogRoute, ExploreSession};
 use crate::home::HomeSession;
+use crate::library::LibrarySession;
 use crate::model::Track;
 use crate::playback::PlaybackResolver;
 use crate::player::Player;
@@ -97,6 +98,8 @@ pub struct AppState {
     /// Real catalog Explore landing and detail session.
     pub(crate) explore: Option<ExploreSession>,
     pub(crate) collection: Option<CollectionSession>,
+    /// Signed-in Library tabs session started by the root component.
+    pub(crate) library: Option<LibrarySession>,
 }
 
 impl AppState {
@@ -131,10 +134,12 @@ impl AppState {
             home: None,
             explore: None,
             collection: None,
+            library: None,
         }
     }
 
     /// State with the real catalog/search, playback, and auth tasks attached.
+    #[allow(clippy::too_many_arguments)]
     pub(crate) fn with_sessions(
         search: SearchSession,
         player: Player,
@@ -143,6 +148,7 @@ impl AppState {
         home: Option<HomeSession>,
         explore: Option<ExploreSession>,
         collection: Option<CollectionSession>,
+        library: Option<LibrarySession>,
     ) -> Self {
         Self {
             player,
@@ -152,6 +158,7 @@ impl AppState {
             home,
             explore,
             collection,
+            library,
             ..Self::new()
         }
     }

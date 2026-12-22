@@ -12,10 +12,12 @@ use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 
 use crate::error::CoreError;
+use crate::library;
 use crate::model::{Card, Chip, Link, Shelf, ShelfKind, Target, Thumb, Track};
 use crate::search::{
-    arr, artist_links, browse_id, continuation, explicit, has_video, item_token, joins_names,
-    list_card, list_item, menu_album, music_video, page_type, runs, target, text, thumbs,
+    arr, artist_links, browse_id, continuation, episode, explicit, has_video, item_token,
+    joins_names, list_card, list_item, menu_album, music_video, page_type, runs, target, text,
+    thumbs,
 };
 use crate::transport::Api;
 
@@ -474,6 +476,9 @@ fn parse_new_releases(v: &Value) -> CatalogPage {
 
 /// An album page with its tracks and related shelves.
 pub async fn album(api: &Api, id: &str) -> Result<CollectionPage, CoreError> {
+    if library::is_uploaded(id) {
+        return library::upload_album(api, id).await;
+    }
     let body = json!({ "browseId": id });
     let v = if api.is_signed_in() {
         api.call_signed_in("browse", body).await?
@@ -486,7 +491,17 @@ pub async fn album(api: &Api, id: &str) -> Result<CollectionPage, CoreError> {
 
 /// A playlist page with its first page of tracks and continuation token.
 pub async fn playlist(api: &Api, id: &str) -> Result<CollectionPage, CoreError> {
-    let browse = if id.starts_with("VL") {
+    if id == library::LIBRARY_SONGS {
+        return library::library_songs(api).await;
+    }
+    if id == library::LIKED_MUSIC {
+        return library::liked_music(api).await;
+    }
+    if library::is_library_artist(id) {
+        return library::library_artist(api, id).await;
+    }
+    // A podcast show's own page lists its episodes; a playlist's is "VL" and its id.
+    let browse = if id.starts_with("MPSP") || id.starts_with("VL") {
         id.to_owned()
     } else {
         format!("VL{id}")
@@ -520,6 +535,9 @@ pub async fn playlist_more(api: &Api, token: &str) -> Result<PlaylistPage, CoreE
 
 /// An artist page: top songs as tracks plus release/playlist/similar shelves.
 pub async fn artist(api: &Api, id: &str) -> Result<CollectionPage, CoreError> {
+    if library::is_uploaded(id) {
+        return library::upload_artist(api, id).await;
+    }
     let body = json!({ "browseId": id });
     let v = if api.is_signed_in() {
         api.call_signed_in("browse", body).await?
@@ -530,7 +548,7 @@ pub async fn artist(api: &Api, id: &str) -> Result<CollectionPage, CoreError> {
         .ok_or_else(|| CoreError::Parse("YouTube Music returned an empty artist page".into()))
 }
 
-fn collection_header(two: &Value) -> Option<&Value> {
+pub(crate) fn collection_header(two: &Value) -> Option<&Value> {
     let c = &two["tabs"][0]["tabRenderer"]["content"]["sectionListRenderer"]["contents"][0];
     [
         &c["musicResponsiveHeaderRenderer"],
@@ -593,7 +611,7 @@ fn parse_album(v: &Value, id: &str) -> Option<CollectionPage> {
 }
 
 /// An album's row, filling in metadata the header already says.
-fn album_song(mut t: Track, thumbs: &[Thumb], artists: &[Link], album: &Link) -> Track {
+pub(crate) fn album_song(mut t: Track, thumbs: &[Thumb], artists: &[Link], album: &Link) -> Track {
     if t.thumbs.is_empty() {
         t.thumbs = thumbs.to_vec();
     }
@@ -636,7 +654,7 @@ fn credit_name(name: &str) -> String {
         .to_lowercase()
 }
 
-fn parse_playlist(v: &Value, id: &str) -> Option<CollectionPage> {
+pub(crate) fn parse_playlist(v: &Value, id: &str) -> Option<CollectionPage> {
     let two = &v["contents"]["twoColumnBrowseResultsRenderer"];
     let h = collection_header(two)?;
     let sections = arr(&two["secondaryContents"]["sectionListRenderer"]["contents"]);
@@ -765,7 +783,7 @@ fn parse_artist(v: &Value, id: &str) -> Option<CollectionPage> {
 /// A page of a playlist's songs: tracks, set ids, and the next page's token.
 type ListPage = (Vec<Track>, Vec<Option<String>>, Option<String>);
 
-fn playlist_continuation(v: &Value) -> Option<ListPage> {
+pub(crate) fn playlist_continuation(v: &Value) -> Option<ListPage> {
     let items =
         &v["onResponseReceivedActions"][0]["appendContinuationItemsAction"]["continuationItems"];
     if !items.is_null() {
@@ -789,12 +807,16 @@ fn greyed_out(row: &Value) -> bool {
         == Some("MUSIC_ITEM_RENDERER_DISPLAY_POLICY_GREY_OUT")
 }
 
-fn list_page(items: &[Value]) -> ListPage {
+pub(crate) fn list_page(items: &[Value]) -> ListPage {
     let (tracks, ids) = items
         .iter()
         .filter_map(|i| {
             let r = &i["musicResponsiveListItemRenderer"];
-            if r.is_null() || greyed_out(r) {
+            if r.is_null() {
+                // A podcast show's page lists its episodes this way.
+                return Some((episode(&i["musicMultiRowListItemRenderer"])?, None));
+            }
+            if greyed_out(r) {
                 return None;
             }
             Some((
@@ -893,7 +915,7 @@ fn shelf_with(s: &Value, include_videos: bool) -> Option<Shelf> {
 }
 
 /// A square/round card (album, playlist, artist, or a song shown as a card).
-fn two_row(r: &Value) -> Option<Card> {
+pub(crate) fn two_row(r: &Value) -> Option<Card> {
     let title = text(&r["title"])?;
     let subtitle = text(&r["subtitle"]).unwrap_or_default();
     let thumbs = thumbs(&r["thumbnailRenderer"]["musicThumbnailRenderer"]);
@@ -948,7 +970,7 @@ fn is_video(item: &Value) -> bool {
 }
 
 /// Names in a header strapline, linked when they are.
-fn links(v: &Value) -> Vec<Link> {
+pub(crate) fn links(v: &Value) -> Vec<Link> {
     let all = arr(&v["runs"]);
     (0..all.len())
         .filter(|&i| !joins_names(all, i))
@@ -962,7 +984,7 @@ fn links(v: &Value) -> Vec<Link> {
         .collect()
 }
 
-fn is_year(s: &str) -> bool {
+pub(crate) fn is_year(s: &str) -> bool {
     s.get(..4)
         .is_some_and(|y| y.bytes().all(|b| b.is_ascii_digit()))
         && matches!(&s[4..], "" | "年" | "년")
