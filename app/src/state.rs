@@ -318,6 +318,36 @@ impl AppState {
         }
     }
 
+    /// Append `track` to the end of the queue.
+    pub fn add_to_queue(&mut self, track: Track) {
+        self.menu = None;
+        if let Some(queue) = self.queue.as_ref() {
+            let core_track = ytm_core::Track {
+                id: track.id.clone(),
+                title: track.title.clone(),
+                artists: vec![ytm_core::Link {
+                    name: track.artist.clone(),
+                    id: None,
+                }],
+                album: Some(ytm_core::Link {
+                    name: track.album.clone(),
+                    id: None,
+                }),
+                duration: None,
+                explicit: false,
+                music_video: false,
+                stands_for: None,
+                plays: None,
+                video: false,
+                thumbs: vec![],
+                track_nr: None,
+            };
+            queue.append(vec![core_track], ytm_core::QueueOrigin::Manual);
+        } else {
+            self.say("Queue isn't connected yet.");
+        }
+    }
+
     pub fn say(&mut self, text: impl Into<String>) {
         self.notice = Some(text.into());
         self.tick.update(|n| *n += 1);

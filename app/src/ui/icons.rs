@@ -51,6 +51,5 @@ icons! {
     CLOSE = outline(line("M6 6 L18 18 M18 6 L6 18"));
     SETTINGS = { let mut p = outline(line("M4 7 H20 M4 17 H20")); p.extend(dot(9.0, 7.0, 3.0)); p.extend(dot(15.0, 17.0, 3.0)); p };
     TOGETHER = { let mut p = outline(dot(9.0, 8.0, 3.5)); p.extend(outline(line("M2.500 20 C2.500 16 5.500 14 9 14 C12.500 14 15.500 16 15.500 20 M16 4.500 C20 5.500 20 10.500 16 11.500 M18 14.500 C20.500 15.500 21.500 17.500 21.500 20"))); p };
-    DOWNLOAD = outline(line("M12 3 V15 M7 10 L12 15 L17 10 M5 20 H19"));
     QUEUE = outline(line("M4 6 H20 M4 12 H20 M4 18 H12 M16 15 L21 18 L16 21 Z"));
 }

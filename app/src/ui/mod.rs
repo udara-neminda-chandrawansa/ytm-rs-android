@@ -79,7 +79,8 @@ fn sheet_item(
 }
 
 fn song_sheet(track: Track) -> Node {
-    let (next, like, download) = (track.clone(), track.id.clone(), track.id.clone());
+    let (next, like) = (track.clone(), track.id.clone());
+    let next_for_add = next.clone();
     let sheet = column()
         .cross_axis(CrossAxisAlignment::Stretch)
         .child(Padding(
@@ -99,10 +100,8 @@ fn song_sheet(track: Track) -> Node {
             s.toggle_like(&like);
             s.menu = None;
         }))
-        .child(sheet_item(&icons::DOWNLOAD, "Download", move |s| {
-            s.downloaded.insert(download.clone());
-            s.menu = None;
-            s.say("Marked for download. Saving files needs the ytm-rs backend.");
+        .child(sheet_item(&icons::QUEUE, "Add to queue", move |s| {
+            s.add_to_queue(next_for_add.clone());
         }))
         .child(gap(12.0));
     let scrim = tap(
