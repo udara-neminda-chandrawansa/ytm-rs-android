@@ -6,6 +6,7 @@
   <p>A native Rust Android music client built with Frust and adapted from ytm-rs.</p>
 </div>
 
+[![Setup manual](https://gitmanual.com/udara-neminda-chandrawansa/ytm-rs-android/badge.svg)](https://gitmanual.com/udara-neminda-chandrawansa/ytm-rs-android)
 ![License](https://img.shields.io/github/license/udara-neminda-chandrawansa/ytm-rs-android)
 
 > [!NOTE]
