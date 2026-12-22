@@ -261,6 +261,36 @@ fn queue_view(s: &mut AppState) -> Node {
                             }
                         },
                     ))
+                    .child(if i > 0 {
+                        Some(icon_tap(
+                            &icons::UP,
+                            28.0,
+                            theme::TEXT_DIM,
+                            "Move up",
+                            move |s| {
+                                if let Some(q) = s.queue.as_ref() {
+                                    q.reorder(i, i - 1);
+                                }
+                            },
+                        ))
+                    } else {
+                        None
+                    })
+                    .child(if i + 1 < entries.len() {
+                        Some(icon_tap(
+                            &icons::DOWN,
+                            28.0,
+                            theme::TEXT_DIM,
+                            "Move down",
+                            move |s| {
+                                if let Some(q) = s.queue.as_ref() {
+                                    q.reorder(i, i + 1);
+                                }
+                            },
+                        ))
+                    } else {
+                        None
+                    })
                     .cross_axis(CrossAxisAlignment::Center),
             )
             .fill(theme::CLEAR),

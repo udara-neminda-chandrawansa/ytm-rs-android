@@ -47,6 +47,7 @@ icons! {
     HEART_FULL = line("M12 21 C4 15.500 2 12.500 2 8.5 C2 5.500 4.500 3 7.500 3 C9.500 3 11 4 12 5.500 C13 4 14.500 3 16.500 3 C19.500 3 22 5.500 22 8.5 C22 12.500 20 15.500 12 21 Z");
     MORE = { let mut p = dot(12.0, 5.0, 1.8); p.extend(dot(12.0, 12.0, 1.8)); p.extend(dot(12.0, 19.0, 1.8)); p };
     DOWN = outline(line("M6 9 L12 15 L18 9"));
+    UP = outline(line("M6 15 L12 9 L18 15"));
     BACK = outline(line("M20 12 H4 M10 6 L4 12 L10 18"));
     CLOSE = outline(line("M6 6 L18 18 M18 6 L6 18"));
     SETTINGS = { let mut p = outline(line("M4 7 H20 M4 17 H20")); p.extend(dot(9.0, 7.0, 3.0)); p.extend(dot(15.0, 17.0, 3.0)); p };
