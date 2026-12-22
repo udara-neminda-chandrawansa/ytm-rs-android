@@ -205,37 +205,66 @@ fn lyrics_view(_s: &mut AppState, _track: &Track) -> Node {
 }
 
 fn queue_view(s: &mut AppState) -> Node {
-    let queue = s.player.queue.clone();
-    let current = s.player.index;
+    let Some(queue_session) = s.queue.as_ref() else {
+        return any(column().child(label("Queue isn't connected yet.", 14.0, theme::TEXT_DIM)));
+    };
+    let queue = queue_session.queue();
+    let current = queue.current_index().unwrap_or(0);
+    let entries = queue.entries().to_vec();
     let mut col = column().cross_axis(CrossAxisAlignment::Stretch).gap(8.0);
-    for (i, track) in queue.iter().enumerate().skip(current) {
-        let cover = s.art(&track.album);
+    for (i, entry) in entries.iter().enumerate() {
+        let track = &entry.track;
+        let album_name = track.album.as_ref().map(|a| a.name.as_str()).unwrap_or("");
+        let artist_name = track.artists.first().map(|a| a.name.as_str()).unwrap_or("");
+        let duration_secs = track.duration.unwrap_or(0) as f64;
+        let cover = s.art(album_name);
         let ink = if i == current {
             theme::RED
         } else {
             theme::TEXT
         };
-        col = col.child(tap(
+        col = col.child(
             container(
                 row()
-                    .child(art_view(cover, &track.thumbs, 46.0, 5.0))
                     .flex(
                         1,
-                        column()
-                            .child(bold(track.title.clone(), 14.0, ink))
-                            .child(label(track.artist.clone(), 12.0, theme::TEXT_DIM)),
+                        tap(
+                            container(
+                                row()
+                                    .child(art_view(cover, &track.thumbs, 46.0, 5.0))
+                                    .flex(
+                                        1,
+                                        column().child(bold(track.title.clone(), 14.0, ink)).child(
+                                            label(artist_name.to_string(), 12.0, theme::TEXT_DIM),
+                                        ),
+                                    )
+                                    .child(label(clock(duration_secs), 12.0, theme::TEXT_FAINT))
+                                    .gap(12.0)
+                                    .cross_axis(CrossAxisAlignment::Center),
+                            )
+                            .fill(theme::CLEAR),
+                            move |s| {
+                                if let Some(q) = s.queue.as_ref() {
+                                    q.jump_to(i);
+                                }
+                            },
+                        ),
                     )
-                    .child(label(
-                        clock(f64::from(track.duration)),
-                        12.0,
-                        theme::TEXT_FAINT,
+                    .child(icon_tap(
+                        &icons::CLOSE,
+                        32.0,
+                        theme::TEXT_DIM,
+                        "Remove from queue",
+                        move |s| {
+                            if let Some(q) = s.queue.as_ref() {
+                                q.remove(i);
+                            }
+                        },
                     ))
-                    .gap(12.0)
                     .cross_axis(CrossAxisAlignment::Center),
             )
             .fill(theme::CLEAR),
-            move |s| s.player.jump(i),
-        ));
+        );
     }
     any(scroll_view(col))
 }

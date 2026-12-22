@@ -588,7 +588,7 @@ Verification after Claude UI port (2026-12-21):
    loading via a gated image plugin, stream-expiry re-resolution, and
    network-loss/recovery coverage.
 
-### 2026-12-22: Logical queue foundation wired into AppState and song options
+### 2026-12-22: Logical queue foundation and song options / Up Next wired
 - Added `crates/ytm-core/src/queue.rs` with `Queue`, `QueueEntry`, `QueueOrigin`,
   `ResolutionState` and operations (replace, append, insert_after_current,
   jump_to, remove, reorder, shuffle, mark_resolved/failed/retry,
@@ -597,11 +597,13 @@ Verification after Claude UI port (2026-12-21):
   bounded-window resolution (WINDOW_SIZE=4), revision-checked commands via
   `CommandSender`, and generation-based stale-request prevention.
 - Wired `QueueSession` into `AppState` (new `queue: Option<QueueSession>` field,
-  `with_sessions` parameter, `play_next` now inserts after current instead of
-  showing a placeholder notice).
+  `with_sessions` parameter, `play_next` now inserts after current).
 - Added `AppState::add_to_queue` to append a track to the end of the queue.
 - Replaced the song sheet's placeholder "Download" item with "Add to queue"
   that calls `add_to_queue`; removed unused `DOWNLOAD` icon.
+- Updated Up Next view (`app/src/ui/now_playing.rs`) to render entries from the
+  logical `QueueSession` with tap-to-jump (`queue.jump_to`) and remove
+  (`queue.remove`).
 - Exported `queue` module from `app/src/lib.rs` and `crates/ytm-core/src/lib.rs`.
 - All 30 android app unit tests pass; `cargo clippy --locked --workspace
   --all-targets -- -D warnings` passes with 0 warnings; `cargo fmt --all --
