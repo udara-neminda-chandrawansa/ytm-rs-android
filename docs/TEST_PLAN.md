@@ -80,6 +80,16 @@ Playback proof-of-concept run on physical `HA1NT3H4` (Lenovo `TB125FU`, Android
 | Token persistence/sign-out | **pending** — account flow not implemented |
 | App upgrade preserving user data | **pending** — no persistent user data yet |
 
+### Playback lifetime hardening (2026-12-27)
+
+| Check | Result |
+|---|---|
+| Lock screen with remote stream past read timeout | **pending** — no device attached; `WAKE_MODE_NETWORK` configured |
+| Recents swipe while playing | **pending** — no device attached; `onTaskRemoved` keeps playback intent |
+| Recents swipe while buffering | **pending** — no device attached |
+| Recents swipe while paused/finished removes service | **pending** — no device attached |
+| OEM foreground-service/battery killer | **pending** — distinguish with device logs if lock playback still stops |
+
 ## UI acceptance
 
 - Compare screenshots against the M3E Canvas design in `design/` (the current

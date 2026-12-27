@@ -126,7 +126,10 @@ class PlaybackService : MediaSessionService() {
             .setMediaSourceFactory(mediaSourceFactory)
             .setAudioAttributes(audioAttributes, /* handleAudioFocus = */ true)
             .setHandleAudioBecomingNoisy(true)
-            .setWakeMode(C.WAKE_MODE_LOCAL)
+            // Remote streams need the CPU wake lock and the high-performance
+            // Wi-Fi lock while the screen is off; otherwise Wi-Fi may sleep
+            // and the stream stalls.
+            .setWakeMode(C.WAKE_MODE_NETWORK)
             .build()
         exoPlayer.addListener(playerListener)
         player = exoPlayer
@@ -233,9 +236,20 @@ class PlaybackService : MediaSessionService() {
     }
 
     override fun onTaskRemoved(rootIntent: Intent?) {
-        // Media3 keeps playback running while a session is actively playing and
-        // pauses/stops an idle or paused session when the task is removed.
-        super.onTaskRemoved(rootIntent)
+        // Media3's default only keeps the service when the player is
+        // actively outputting audio. Keep it whenever the user still intends
+        // playback, including while buffering, so dismissing the task does
+        // not stop a stream that is waiting for network data. Paused or
+        // finished players fall through to the default cleanup.
+        val exoPlayer = player
+        val keepPlayback = exoPlayer != null &&
+            exoPlayer.playWhenReady &&
+            exoPlayer.mediaItemCount > 0 &&
+            exoPlayer.playbackState != Player.STATE_IDLE &&
+            exoPlayer.playbackState != Player.STATE_ENDED
+        if (!keepPlayback) {
+            super.onTaskRemoved(rootIntent)
+        }
     }
 
     override fun onDestroy() {

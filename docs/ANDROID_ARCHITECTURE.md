@@ -168,7 +168,9 @@ MIME type, and fetching user agent; `PlaybackCommand` carries
 - MediaSession metadata: title, artist, album, duration (artwork URI comes with
   the ytm-rs stream adapter).
 - Audio focus, noisy-device (`ACTION_AUDIO_BECOMING_NOISY`), headset/Bluetooth
-  buttons, and task removal are handled by the service, not the UI.
+  buttons, and task removal are handled by the service, not the UI. Task
+  removal keeps the service alive while the user intends playback (including
+  buffering), and pauses/stops it when playback is paused or ended.
 - Stream URLs are resolved just-in-time, never logged, and re-resolved on expiry.
 - The service persists queue/position; the UI restores from the service snapshot.
 
@@ -176,7 +178,8 @@ MIME type, and fetching user agent; `PlaybackCommand` carries
 
 - `PlaybackService : MediaSessionService` owns one ExoPlayer configured with
   `USAGE_MEDIA`/`AUDIO_CONTENT_TYPE_MUSIC`, `handleAudioFocus=true`,
-  `setHandleAudioBecomingNoisy(true)`, and `WAKE_MODE_LOCAL`; it builds a
+  `setHandleAudioBecomingNoisy(true)`, and `WAKE_MODE_LOCAL` (changed to
+  `WAKE_MODE_NETWORK` for remote streaming; see below); it builds a
   MediaSession, registers it with `addSession`, and handles explicit intents
   for start/play/pause/seek/next/previous/stop.
 - `PlaybackBridge` exposes static JNI methods that post those intents; Kotlin
@@ -195,6 +198,22 @@ MIME type, and fetching user agent; `PlaybackCommand` carries
 - The POC used two original synthesized 12 s WAV tones bundled in assets. The
   test queue, generator, and assets were removed after real stream playback was
   connected; `rodio` remains desktop-only and is not used.
+
+### Playback lifetime hardening (2026-12-27)
+
+- `PlaybackService` uses `C.WAKE_MODE_NETWORK`, so remote streams hold both the
+  CPU wake lock and the Wi-Fi lock while buffering or playing with the screen
+  off. `WAKE_MODE_LOCAL` held only the CPU lock, allowing Wi-Fi power saving to
+  stall HLS/progressive streams under lock.
+- `PlaybackService.onTaskRemoved` keeps the service alive whenever the player
+  is still in `READY` or `BUFFERING` with `playWhenReady = true` and a queued
+  item. Media3's default stops the service when `Player.isPlaying` is false,
+  which includes transient buffering. Paused, idle, ended, or empty players
+  still fall through to Media3's cleanup (pause and `stopSelf`).
+- Verification: APK build and host/Android clippy pass; full host tests
+  currently fail only on the pre-existing `radio::tests` video-filtering case.
+  On-device recents-swipe and screen-lock checks remain pending while no Android
+  device is attached.
 
 ### Anonymous search-result stream playback (2026-12-20)
 

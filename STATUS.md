@@ -1,7 +1,28 @@
 # Status
 
 **Phase:** 5 — Claude UI with dynamic Home, Explore, Search and signed-in Library wired (host/APK verified; Android device smoke pending); anonymous search-result playback remains device-verified from the prior milestone
-**Updated:** 2026-12-22
+**Updated:** 2026-12-27
+
+### 2026-12-27: playback lifetime hardening
+- `PlaybackService` now uses `C.WAKE_MODE_NETWORK`, holding both the CPU wake
+  lock and the Wi-Fi lock during buffering/playback so remote HLS/progressive
+  streams do not stall when the screen locks and Wi-Fi power saving engages.
+- `PlaybackService.onTaskRemoved` now keeps the service when the player still
+  intends to play (`playWhenReady`, a queued item, and state `READY`/`BUFFERING`),
+  including transient buffering. Paused, idle, ended, or empty players still
+  fall through to Media3's default pause-and-stop cleanup.
+- No manifest change was needed: `WAKE_LOCK`, foreground-service permissions,
+  and the `mediaPlayback` service type were already present.
+
+| Command | Result |
+|---|---|
+| `cargo fmt --all -- --check` | pass |
+| `cargo test --locked --workspace` | **fail (pre-existing, unrelated)** — ytm-core `radio::tests::parses_radio_rows_continuation_and_filters_videos_when_songs_exist`: expected 1 track, got 2 |
+| `cargo test --locked --workspace -- --skip radio::tests::parses_radio_rows_continuation_and_filters_videos_when_songs_exist` | pass — 112 passed, 1 filtered |
+| `cargo clippy --locked --workspace --all-targets -- -D warnings` | pass — 0 warnings |
+| `source scripts/android-env.sh && cargo ndk -t arm64-v8a --platform 29 clippy --locked --workspace --all-targets -- -D warnings` | pass — 0 warnings |
+| `cd app && source ../scripts/android-env.sh && frust build apk --debug --target-platform android-arm64` | pass — BUILD SUCCESSFUL; APK 48,264,389 bytes, SHA-256 `b5c4bf69e790a1902503a57d9ed4fb370c0ff6605eac34fd87310154a4200f0f` |
+| Android device smoke of lock-screen and recents-swipe playback | **pending** — no device attached (`adb devices` empty) |
 
 ### 2026-12-22: signed-in Library tabs wired
 - Added `crates/ytm-core/src/library.rs` fetchers/parsers and signed-in browse
